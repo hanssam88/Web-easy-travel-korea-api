@@ -103,11 +103,45 @@ curl -s -i -H "x-api-key: $KEY" http://localhost:3000/api/health 2>&1 | grep -iE
 
 ADR 0001 §Module Boundary: 외국인/한국인 도메인 anti-corruption layer. Stop·Trip schema 독립 진화. 추후 공유 패턴 발견 시 `@kte/external` workspace 추출 (현재 YAGNI).
 
+## `/api/generate-trip` 사용법
+
+### Quiz 입력 형식
+
+```json
+{
+  "days": 1-7,
+  "vibes": ["foodie","culture","nature","nightlife"] (1~3개),
+  "budget": "low" | "mid" | "high",
+  "pace": "relaxed" | "balanced" | "packed",
+  "dietary": ["vegetarian","vegan","halal","no-pork","no-beef","gluten-free","no-shellfish"] (0~5, 자유 입력 거부)
+}
+```
+
+### 응답 형식
+
+`Trip` zod 풀스키마(`src/lib/schemas.ts:TripSchema`) — `id`, `title`, `totalBudget`, `vibesSummary`, `days[]` (각 day는 `stops[]` 풀스키마 21필드 — `stableId`/`name`/`lat`/`lng`/`kindEn`/`blurb`/`whyText` 필수).
+
+### 에러 코드
+
+| Status | Error code | 의미 |
+|--------|------------|------|
+| 401 | `Unauthorized` | x-api-key 미통과 (proxy.ts) |
+| 400 | `INVALID_JSON` | body 파싱 실패 |
+| 400 | `INJECTION_DETECTED` | 입력에 prompt injection keyword 포함 (11 패턴, security.ts) |
+| 400 | `INVALID_QUIZ` | zod 검증 실패 (`details` 포함) |
+| 429 | `Too Many Requests` | 5 req/min/IP 초과 (Upstash) |
+| 502 | `AI_UNAVAILABLE` | Anthropic sonnet→haiku 모두 실패 (deadline 25s 또는 폴백 소진) |
+| 500 | `INTERNAL` | 알 수 없는 에러 |
+
+### Mock 모드 (dev/CI 전용)
+
+`ANTHROPIC_MOCK=1` env 설정 시 `src/lib/ai/claude.ts`가 실 Anthropic 호출을 우회하고 같은 모듈의 `STUB_TRIP`을 반환. Production NODE_ENV에서는 모듈 로드 시점에 throw — Vercel env 휴먼 실수 차단.
+
 ## 현재 진행 상태
 
 - ✅ P0 — 부트스트랩 (auth + rate limit + health ping)
-- ⬜ P1.6 — `/api/generate-trip` (zod 풀스키마 + Anthropic 폴백)
+- ✅ P1.6 (mock) — `/api/generate-trip` (zod 풀스키마 + sonnet→haiku 폴백 + injection guard + maxDuration=30, dev curl 검증 완료)
 - ⬜ P1.6b — Naver/KTO wrapper
 - ⬜ P3.2 — `/api/refine-trip` (페이로드 슬림화 + diff zod)
 
-다음 세션 진입점: P1.6 TDD.
+다음 세션 진입점: 실 Anthropic 호출 1~2회 검증 + Vercel 배포 + Anthropic Console budget alert + P1.6b.
