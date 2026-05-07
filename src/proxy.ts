@@ -1,0 +1,79 @@
+import { NextRequest, NextResponse } from "next/server";
+import { Ratelimit } from "@upstash/ratelimit";
+import { Redis } from "@upstash/redis";
+import { getClientIp } from "@/lib/middleware/get-client-ip";
+import { checkAuth } from "@/lib/middleware/auth";
+
+const redis = new Redis({
+  url: process.env.UPSTASH_REDIS_REST_URL!,
+  token: process.env.UPSTASH_REDIS_REST_TOKEN!,
+});
+
+const genTripLimit = new Ratelimit({
+  redis,
+  limiter: Ratelimit.slidingWindow(5, "1 m"),
+  prefix: "rl:gen-trip",
+});
+
+const refineTripLimit = new Ratelimit({
+  redis,
+  limiter: Ratelimit.slidingWindow(10, "1 m"),
+  prefix: "rl:refine-trip",
+});
+
+const defaultLimit = new Ratelimit({
+  redis,
+  limiter: Ratelimit.slidingWindow(30, "1 m"),
+  prefix: "rl:default",
+});
+
+function getRateLimiter(pathname: string): Ratelimit {
+  if (pathname === "/api/generate-trip") return genTripLimit;
+  if (pathname === "/api/refine-trip") return refineTripLimit;
+  return defaultLimit;
+}
+
+export async function proxy(request: NextRequest) {
+  // OPTIONS preflight는 인증 없이 통과 (CORS는 next.config.ts에서 처리)
+  if (request.method === "OPTIONS") {
+    return NextResponse.next();
+  }
+
+  // 인증 검사
+  const apiKey = request.headers.get("x-api-key");
+  if (!checkAuth(apiKey)) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+
+  // Rate Limit 검사
+  const ip = getClientIp(request.headers);
+  const limiter = getRateLimiter(request.nextUrl.pathname);
+
+  try {
+    const { success, limit, remaining, reset } = await limiter.limit(ip);
+
+    if (!success) {
+      return NextResponse.json(
+        { error: "Too Many Requests" },
+        {
+          status: 429,
+          headers: {
+            "X-RateLimit-Limit": String(limit),
+            "X-RateLimit-Remaining": String(remaining),
+            // reset은 밀리초 단위 (@upstash/ratelimit v2.x)
+            "Retry-After": String(Math.max(0, Math.ceil((reset - Date.now()) / 1000))),
+          },
+        }
+      );
+    }
+  } catch {
+    // Upstash 연결 실패 시 fail-open: 요청 통과 (가용성 우선)
+    console.error("Rate limit check failed, allowing request through");
+  }
+
+  return NextResponse.next();
+}
+
+export const config = {
+  matcher: "/api/:path*",
+};
