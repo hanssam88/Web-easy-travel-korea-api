@@ -1,3 +1,7 @@
+// Next.js 16: this file (src/proxy.ts) replaces the legacy `middleware.ts`.
+// Both filenames remain valid in 16.2.x, but `proxy.ts` is the documented forward-compatible name.
+// The `export const config = { matcher }` shape is unchanged from the middleware era.
+// Ref: node_modules/next/dist (Next.js 16.2.5) — proxy/middleware are interchangeable per matcher contract.
 import { NextRequest, NextResponse } from "next/server";
 import { Ratelimit } from "@upstash/ratelimit";
 import { Redis } from "@upstash/redis";

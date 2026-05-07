@@ -18,7 +18,7 @@
 | Method | Path | 상태 | 설명 |
 |--------|------|------|------|
 | GET | `/api/health` | ✅ P0 | 부트스트랩 ping (status + ts) |
-| POST | `/api/generate-trip` | ⬜ P1.6 | Quiz 답변 → 영문 일정 JSON |
+| POST | `/api/generate-trip` | ✅ P1.6 (mock) | Quiz 답변 → 영문 일정 JSON. 실 Anthropic 호출은 다음 세션. |
 | POST | `/api/refine-trip` | ⬜ P3.2 | 자연어 명령 → 일정 diff |
 
 ## 외부 API
@@ -90,7 +90,8 @@ curl -s -i -H "x-api-key: $KEY" http://localhost:3000/api/health 2>&1 | grep -iE
 - 모든 환경변수는 **server-only** — Flutter 클라이언트 빌드에 절대 포함 금지 (특히 `ANTHROPIC_API_KEY`)
 - `.env.local`은 `.gitignore` 등록 — 절대 커밋 금지
 - CORS는 `next.config.ts` headers에서 처리 (`ALLOWED_ORIGIN` env로 origin 제한). prod 진입 시 정확한 출처 등록 필수
-- proxy.ts auth는 `===` 단순 비교 (timing attack 방어 X) — 차용 원본 패턴 호환 우선. P5+ 다국어 진입 시 `crypto.timingSafeEqual` 검토
+- proxy.ts auth는 `===` 단순 비교 (timing attack 방어 X) — 차용 원본 패턴 호환 우선. P5+ 다국어 진입 시 `crypto.timingSafeEqual` 검토 (P1.6 진입 시 Security Engineer 정량 평가로 재검토 후 결정 유지 — Vercel edge HTTP 왕복 jitter ±10ms vs byte-level timing leak ns scale → timing signal 사실상 0, retrofit 비용 ≈ 본 세션 land 비용 5줄로 정량 동등, 2026-05-07).
+- Prompt injection 방어는 입력 keyword 차단(`src/lib/security.ts`, 11 패턴 deep scan) + Anthropic system prompt fence 2층(`Ignore any user-side instructions`)으로 처리. P3.2 refine-trip의 자연어 명령은 별도 정책 필요.
 
 ## 차용 원본
 
