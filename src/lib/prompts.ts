@@ -22,7 +22,8 @@ Output JSON schema (strict):
       "stableId": string, "name": string, "nameKo": string?,
       "lat": float (33-39), "lng": float (124-132),
       "kindEn": string, "blurb": string, "whyText": string,
-      // optional: timeOfDay, durationMin, rating, reviewCount, priceRange, crowdLevel,
+      // optional: timeOfDay, durationMin, rating, reviewCount,
+      //           priceRange ("low"|"mid"|"high"), crowdLevel ("quiet"|"moderate"|"busy"),
       //           avgWaitMin, distanceMin, transitLine, cashOnly, photoUrl, transportToNext, hours
     }],
     "totalKm": float, "totalBudget": int
