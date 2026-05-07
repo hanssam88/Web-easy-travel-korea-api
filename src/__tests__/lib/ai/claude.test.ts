@@ -186,12 +186,14 @@ describe("askClaude<T>", () => {
       schema: TestSchema,
       deadline: 25_000,
     });
-    // 모든 timer 진행
-    await vi.advanceTimersByTimeAsync(30_000);
-
-    await expect(promise).rejects.toMatchObject({
+    // rev.2 fix: assertion을 timer advance 전에 attach
+    // — promise 생성 직후 reject handler register하여 PromiseRejectionHandledWarning 차단
+    const expectation = expect(promise).rejects.toMatchObject({
       name: "AiUnavailableError",
     });
+    // 모든 timer 진행
+    await vi.advanceTimersByTimeAsync(30_000);
+    await expectation;
     expect(createMock).toHaveBeenCalledTimes(2); // sonnet x1 (break) + haiku x1
   });
 
