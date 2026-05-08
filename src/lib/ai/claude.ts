@@ -2,8 +2,9 @@ import Anthropic, { APIError } from "@anthropic-ai/sdk";
 import type { ZodSchema } from "zod";
 import type { Trip } from "@/lib/schemas";
 
-// rev.1 (S1): production NODE_ENV 가드 — 모듈 로드 시점 1회 평가.
-// Vercel env console에 ANTHROPIC_MOCK=1 휴먼 실수가 있어도 모듈 로드 자체가 throw → endpoint 503.
+// rev.1 (S1): production 안전 가드 — 모듈 로드 시점 1회 평가.
+// 의도: Vercel env console에서 ANTHROPIC_MOCK=1을 production에 휴먼 실수로 켜도
+//       모듈 import 자체가 throw → /api/generate-trip 첫 요청부터 5xx로 즉시 가시화 (silent stub 응답 차단).
 if (
   process.env.NODE_ENV === "production" &&
   process.env.ANTHROPIC_MOCK === "1"
@@ -22,7 +23,7 @@ const MODEL = "claude-haiku-4-5";
 const MAX_TOKENS = 4096;
 const ATTEMPT_TIMEOUT_MS = 20_000;
 const DEFAULT_DEADLINE_MS = 25_000;
-const ZOD_RETRIES = 2; // attempt 인덱스 0, 1 (rev.2: 단일 모델 정책, 폴백 제거)
+const MAX_ZOD_ATTEMPTS = 2; // 총 attempt 횟수 (initial 1 + zod-fail retry 1) — 단일 모델, 외부 폴백 없음
 
 export interface AskClaudeArgs<T> {
   systemPrompt: string;
@@ -46,7 +47,7 @@ export async function askClaude<T>(args: AskClaudeArgs<T>): Promise<T> {
   const client = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY });
 
   // rev.2: 단일 모델(haiku-only) — 외부 폴백 루프 제거. zod retry만.
-  for (let attempt = 0; attempt < ZOD_RETRIES; attempt++) {
+  for (let attempt = 0; attempt < MAX_ZOD_ATTEMPTS; attempt++) {
     const remaining = remainingMs();
     if (remaining <= 0) {
       throw new AiUnavailableError();
@@ -117,8 +118,13 @@ function extractText(raw: unknown): string | null {
   return block?.text ?? null;
 }
 
+// rev.2 carry-over (N-1): 입력 길이 가드 — max_tokens=4096 (~16KB) × 4 마진.
+// 비정상 응답이 64KB(JS string char count, UTF-16 unit) 이상이면 regex DoS 표면 차단 + safeParse → null로 zod retry 트리거.
+const MAX_PARSE_INPUT_CHARS = 65_536;
+
 function safeJsonParse(text: string): unknown {
-  // 코드펜스 안에 있을 가능성 처리
+  if (text.length > MAX_PARSE_INPUT_CHARS) return null;
+  // 코드펜스 안에 있을 가능성 처리 (```json ... ``` 또는 첫 { ... })
   const match =
     text.match(/```json\s*([\s\S]*?)\s*```/) ?? text.match(/(\{[\s\S]*\})/);
   const rawJson = match ? match[1] : text;
