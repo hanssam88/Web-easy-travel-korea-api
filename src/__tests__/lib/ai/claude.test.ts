@@ -1,12 +1,22 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { z } from "zod";
+import { APIError, APIConnectionTimeoutError } from "@anthropic-ai/sdk";
 
 const createMock = vi.fn();
-vi.mock("@anthropic-ai/sdk", () => ({
-  default: class Anthropic {
-    messages = { create: createMock };
-  },
-}));
+// rev.2 carry-over (R6): partial mock — default export(Anthropic 클래스)만 stub하고
+// named export(APIError, APIConnectionTimeoutError 등)는 actual로 통과시켜야
+// production 코드의 instanceof APIError 검사가 정확히 동작.
+vi.mock("@anthropic-ai/sdk", async () => {
+  const actual = await vi.importActual<typeof import("@anthropic-ai/sdk")>(
+    "@anthropic-ai/sdk"
+  );
+  return {
+    ...actual,
+    default: class Anthropic {
+      messages = { create: createMock };
+    },
+  };
+});
 
 import { askClaude, AiUnavailableError } from "@/lib/ai/claude";
 
@@ -53,8 +63,11 @@ describe("askClaude<T> (rev.2: haiku-only Pro tier 20/25/30 + fence strip)", () 
   });
 
   // rev.2: 단일 모델 정책 — SDK throw 시 즉시 AiUnavailable (폴백 없음)
+  // carry-over (SF-2): plain Error → APIError로 교체 (instanceof 분기 정확 검증)
   it("throws AiUnavailableError immediately on haiku SDK throw (no fallback)", async () => {
-    createMock.mockRejectedValueOnce(new Error("haiku API error"));
+    createMock.mockRejectedValueOnce(
+      new APIError(500, undefined, "haiku API error", undefined as never)
+    );
     let caught: unknown;
     try {
       await askClaude({
@@ -72,10 +85,9 @@ describe("askClaude<T> (rev.2: haiku-only Pro tier 20/25/30 + fence strip)", () 
   });
 
   // rev.2: SDK timeout throw 시 즉시 AiUnavailable
+  // carry-over (SF-2): plain Error+name → 실제 APIConnectionTimeoutError 인스턴스로 교체
   it("throws AiUnavailableError on haiku SDK timeout (no next-model fallback)", async () => {
-    const tErr = new Error("APIConnectionTimeoutError");
-    tErr.name = "APIConnectionTimeoutError";
-    createMock.mockRejectedValueOnce(tErr);
+    createMock.mockRejectedValueOnce(new APIConnectionTimeoutError({}));
     await expect(
       askClaude({
         systemPrompt: "x",
@@ -153,10 +165,11 @@ describe("askClaude<T> (rev.2: haiku-only Pro tier 20/25/30 + fence strip)", () 
   it("throws AiUnavailableError when deadline budget exhausted", async () => {
     vi.useFakeTimers();
     // haiku attempt 1: 21s 후 throw — ATTEMPT_TIMEOUT=20s 초과로 reject. 폴백 없음.
+    // carry-over (SF-2): plain Error → APIConnectionTimeoutError로 교체
     createMock.mockImplementationOnce(
       () =>
         new Promise((_resolve, reject) =>
-          setTimeout(() => reject(new Error("simulated 21s timeout")), 21_000)
+          setTimeout(() => reject(new APIConnectionTimeoutError({})), 21_000)
         )
     );
 
@@ -213,5 +226,37 @@ describe("askClaude<T> (rev.2: haiku-only Pro tier 20/25/30 + fence strip)", () 
       schema: TestSchema,
     });
     expect(result.value).toBe("bare");
+  });
+
+  // rev.2 carry-over (SF-2, CWE-755): SDK 외 에러는 swallow하지 않고 재전파 →
+  // route handler가 500 INTERNAL로 처리. AiUnavailable 503/502는 SDK 에러 전용.
+  it("re-throws non-SDK errors (zod-throw / unknown) instead of wrapping AiUnavailable", async () => {
+    const customErr = new Error("non-SDK runtime");
+    createMock.mockRejectedValueOnce(customErr);
+    await expect(
+      askClaude({
+        systemPrompt: "x",
+        userMessage: "y",
+        schema: TestSchema,
+      })
+    ).rejects.toBe(customErr);
+  });
+});
+
+// rev.2 carry-over (S2): rev.1 S1에서 land한 production 안전 가드(NODE_ENV=production && ANTHROPIC_MOCK=1 → throw)
+// 회귀 방어. vi.resetModules + vi.stubEnv로 모듈 로드 시점 가드를 다시 트리거.
+describe("module-load production guard (S2 회귀 방어)", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.resetModules();
+  });
+
+  it("throws at module load when NODE_ENV=production && ANTHROPIC_MOCK=1", async () => {
+    vi.resetModules();
+    vi.stubEnv("NODE_ENV", "production");
+    vi.stubEnv("ANTHROPIC_MOCK", "1");
+    await expect(import("@/lib/ai/claude")).rejects.toThrow(
+      /ANTHROPIC_MOCK forbidden in production/
+    );
   });
 });
