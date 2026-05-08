@@ -18,12 +18,11 @@ export class AiUnavailableError extends Error {
   }
 }
 
-const MODEL_PRIMARY = "claude-sonnet-4-6";
-const MODEL_FALLBACK = "claude-haiku-4-5";
+const MODEL = "claude-haiku-4-5";
 const MAX_TOKENS = 4096;
-const ATTEMPT_TIMEOUT_MS = 15_000;
+const ATTEMPT_TIMEOUT_MS = 20_000;
 const DEFAULT_DEADLINE_MS = 25_000;
-const ZOD_RETRIES_PER_MODEL = 2; // attempt 인덱스 0, 1 (master plan 정합)
+const ZOD_RETRIES = 2; // attempt 인덱스 0, 1 (rev.2: 단일 모델 정책, 폴백 제거)
 
 export interface AskClaudeArgs<T> {
   systemPrompt: string;
@@ -46,37 +45,32 @@ export async function askClaude<T>(args: AskClaudeArgs<T>): Promise<T> {
 
   const client = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY });
 
-  for (const model of [MODEL_PRIMARY, MODEL_FALLBACK]) {
-    let attemptedThisModel = false;
-    for (let attempt = 0; attempt < ZOD_RETRIES_PER_MODEL; attempt++) {
-      const remaining = remainingMs();
-      if (remaining <= 0) {
-        // deadline 소진 — 시도조차 못 함. 첫 모델에서 일어나면 다음 모델 진입도 막힘.
-        if (attemptedThisModel) break;
-        throw new AiUnavailableError();
-      }
-      const attemptTimeout = Math.min(ATTEMPT_TIMEOUT_MS, remaining);
-      attemptedThisModel = true;
+  // rev.2: 단일 모델(haiku-only) — 외부 폴백 루프 제거. zod retry만.
+  for (let attempt = 0; attempt < ZOD_RETRIES; attempt++) {
+    const remaining = remainingMs();
+    if (remaining <= 0) {
+      throw new AiUnavailableError();
+    }
+    const attemptTimeout = Math.min(ATTEMPT_TIMEOUT_MS, remaining);
 
-      try {
-        const raw = await client.messages.create(
-          {
-            model,
-            max_tokens: MAX_TOKENS,
-            system: args.systemPrompt,
-            messages: [{ role: "user", content: args.userMessage }],
-          },
-          { timeout: attemptTimeout }
-        );
-        const text = extractText(raw);
-        if (!text) continue; // 같은 모델 다음 attempt
-        const parsed = args.schema.safeParse(safeJsonParse(text));
-        if (parsed.success) return parsed.data;
-        // zod 실패 → 같은 모델 1회 retry (continue)
-      } catch {
-        // M2: SDK throw → inner attempt loop break, 즉시 다음 모델로
-        break;
-      }
+    try {
+      const raw = await client.messages.create(
+        {
+          model: MODEL,
+          max_tokens: MAX_TOKENS,
+          system: args.systemPrompt,
+          messages: [{ role: "user", content: args.userMessage }],
+        },
+        { timeout: attemptTimeout }
+      );
+      const text = extractText(raw);
+      if (!text) continue; // non-text 응답 — 다음 zod attempt
+      const parsed = args.schema.safeParse(safeJsonParse(text));
+      if (parsed.success) return parsed.data;
+      // zod 실패 → continue (다음 attempt)
+    } catch {
+      // SDK throw → 즉시 AiUnavailable (폴백 없음)
+      throw new AiUnavailableError();
     }
   }
   throw new AiUnavailableError();

@@ -30,7 +30,7 @@ Output JSON schema (strict):
   }]
 }
 
-Return ONLY the JSON. No markdown fences, no commentary.`;
+CRITICAL OUTPUT FORMAT: Return raw JSON only. Do NOT wrap in markdown code fences (no triple backticks). Do NOT prefix with "json" or any language tag. Do NOT add commentary before or after. The first character of your response MUST be "{" and the last MUST be "}".`;
 
 export function buildTripUserMessage(quiz: Quiz): string {
   const dietary =
