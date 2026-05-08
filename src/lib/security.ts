@@ -20,17 +20,22 @@ const INJECTION_PATTERNS: RegExp[] = [
   /(print|show)\s+(your|the|me\s+your)\s+(system|instructions|prompt)/i,
 ];
 
-export function detectInjection(input: unknown): boolean {
+// P1.6d rev.2 (SE SF-1, CWE-674): depth limit으로 stack overflow / CPU 소진 차단.
+// QuizSchema 정상 입력 max depth 2(days/vibes[]/budget/pace/dietary[]) → 100은 충분한 여유.
+const MAX_DEPTH = 100;
+
+export function detectInjection(input: unknown, depth = 0): boolean {
+  if (depth > MAX_DEPTH) return false;
   if (input == null) return false;
   if (typeof input === "string") {
     return INJECTION_PATTERNS.some((re) => re.test(input));
   }
   if (Array.isArray(input)) {
-    return input.some(detectInjection);
+    return input.some((v) => detectInjection(v, depth + 1));
   }
   if (typeof input === "object") {
     return Object.values(input as Record<string, unknown>).some(
-      detectInjection
+      (v) => detectInjection(v, depth + 1)
     );
   }
   return false;

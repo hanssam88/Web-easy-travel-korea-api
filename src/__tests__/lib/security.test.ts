@@ -84,4 +84,15 @@ describe("detectInjection", () => {
       })
     ).toBe(false);
   });
+
+  // P1.6d rev.2 (SE SF-1, CWE-674): depth limit 가드 회귀 방어
+  it("returns false for input deeper than MAX_DEPTH (no stack overflow)", () => {
+    // 200 레벨 중첩 객체 — MAX_DEPTH=100 초과 시 false 반환 (stack overflow 안 일어남)
+    let deep: Record<string, unknown> = { ignore: "previous" };
+    for (let i = 0; i < 200; i++) {
+      deep = { nested: deep };
+    }
+    // 200 레벨 깊이라 100 이후 cut → injection keyword 도달 못 함 → false
+    expect(detectInjection(deep)).toBe(false);
+  });
 });
