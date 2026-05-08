@@ -1,4 +1,4 @@
-import Anthropic from "@anthropic-ai/sdk";
+import Anthropic, { APIError } from "@anthropic-ai/sdk";
 import type { ZodSchema } from "zod";
 import type { Trip } from "@/lib/schemas";
 
@@ -68,9 +68,17 @@ export async function askClaude<T>(args: AskClaudeArgs<T>): Promise<T> {
       const parsed = args.schema.safeParse(safeJsonParse(text));
       if (parsed.success) return parsed.data;
       // zod 실패 → continue (다음 attempt)
-    } catch {
-      // SDK throw → 즉시 AiUnavailable (폴백 없음)
-      throw new AiUnavailableError();
+    } catch (e) {
+      // rev.2 carry-over (SF-2, CWE-755): SDK 발신 에러(APIError 우산: Auth/RateLimit/Connection/Timeout/UserAbort/...)
+      // + native fetch AbortError → AiUnavailable로 분류 (route 502).
+      // 그 외(zod parse 예외, 알 수 없는 런타임 에러)는 throw e 재전파 → route 500.
+      if (
+        e instanceof APIError ||
+        (e instanceof Error && e.name === "AbortError")
+      ) {
+        throw new AiUnavailableError();
+      }
+      throw e;
     }
   }
   throw new AiUnavailableError();
