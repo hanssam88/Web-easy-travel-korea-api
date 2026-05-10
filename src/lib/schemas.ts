@@ -86,7 +86,13 @@ export const RefineRequestSchema = z
     refineToken: z.number().int().nonnegative(),
     // focusedStableId는 의도적으로 currentTrip.days[dayIndex].stops 멤버십 검증 안 함 (chat-only sprint).
     // AI가 unknown id를 자연어로 우아하게 처리하도록 위임. 향후 Apply UI 활성 시점에 cross-validation 추가 검토.
-    focusedStableId: z.string().min(1).max(120).optional(),
+    // regex: prompts.ts 89줄 `stableId="${focusedStableId}"` 인터폴레이션 prompt-injection 방어 (Security advisory M1).
+    focusedStableId: z
+      .string()
+      .min(1)
+      .max(120)
+      .regex(/^[a-zA-Z0-9_-]+$/)
+      .optional(),
   })
   .refine((d) => d.dayIndex < d.currentTrip.days.length, {
     message: "dayIndex out of range",

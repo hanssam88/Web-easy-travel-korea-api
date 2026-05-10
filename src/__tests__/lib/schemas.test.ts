@@ -235,6 +235,41 @@ describe("RefineRequestSchema", () => {
     expect(result.success).toBe(true);
   });
 
+  it("focusedStableId rejects non-slug chars (prompt injection defense)", () => {
+    // Security advisory M1: prompts.ts 89줄 `stableId="${focusedStableId}"` 인터폴레이션
+    // — slug regex 외 문자(공백/특수문자/quote/bracket)는 prompt 위변조 surface.
+    const invalidIds = [
+      "stop a",          // 공백
+      "stop.a",          // 점
+      "stop;a",          // 세미콜론
+      'stop"a',          // double quote (prompt 인터폴레이션 escape)
+      "stop'a",          // single quote
+      "<script>",        // HTML/script
+      "../etc",          // 경로 traversal 패턴
+      "stop\nignore",    // 개행
+    ];
+    for (const id of invalidIds) {
+      const result = RefineRequestSchema.safeParse({
+        ...validRefineRequest,
+        focusedStableId: id,
+      });
+      expect(result.success, `expected reject for "${id}"`).toBe(false);
+      if (!result.success) {
+        expect(result.error.flatten().fieldErrors.focusedStableId).toBeDefined();
+      }
+    }
+
+    // valid slug 형식은 통과 — 회귀 차단
+    const validIds = ["gyeongbokgung-palace", "stop_a", "STOP123", "a"];
+    for (const id of validIds) {
+      const result = RefineRequestSchema.safeParse({
+        ...validRefineRequest,
+        focusedStableId: id,
+      });
+      expect(result.success, `expected accept for "${id}"`).toBe(true);
+    }
+  });
+
   it("userMessage 500 chars passes, 501 chars fails with userMessage path", () => {
     const ok = RefineRequestSchema.safeParse({
       ...validRefineRequest,
