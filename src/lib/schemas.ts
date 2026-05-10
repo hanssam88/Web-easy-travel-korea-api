@@ -29,6 +29,18 @@ export const QuizSchema = z.object({
 
 export type Quiz = z.infer<typeof QuizSchema>;
 
+// Sprint 1: review hydration — Naver Local Search v1 wrapper output 정합
+export const ReviewSnippetSchema = z.object({
+  text: z.string().min(1).max(280),
+  author: z.string().min(1).max(80),
+  rating: z.number().min(0).max(5),
+  relativeTime: z.string().max(80),
+  sourceUrl: z.string().url().max(2048).optional(),
+  aspectTags: z.array(z.string().max(40)).max(5).optional(),
+});
+
+export type ReviewSnippet = z.infer<typeof ReviewSnippetSchema>;
+
 // 응답 Stop 풀스키마 — 마스터 플랜 라인 551~573 + rev.1 string max length(SE E)
 export const StopSchema = z.object({
   stableId: z.string().min(1).max(120).regex(/^[a-zA-Z0-9_-]+$/),
@@ -52,6 +64,10 @@ export const StopSchema = z.object({
   whyText: z.string().min(1).max(500),
   transportToNext: z.string().max(200).optional(),
   hours: z.string().max(200).optional(),
+  // Sprint 1: review hydration. 모든 .optional() — backward-compat 의무 (P3.4 client 정합)
+  reviewSnippets: z.array(ReviewSnippetSchema).max(5).optional(),
+  reviewAttributionHtml: z.string().max(2048).optional(),
+  reviewSourceUrl: z.string().url().max(2048).optional(),
 });
 
 export type Stop = z.infer<typeof StopSchema>;

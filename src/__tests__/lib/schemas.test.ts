@@ -258,6 +258,7 @@ describe("TripSchema", () => {
 import {
   RefineRequestSchema,
   RefineResponseSchema,
+  ReviewSnippetSchema,
 } from "@/lib/schemas";
 
 const validTripFixture = {
@@ -486,5 +487,90 @@ describe("RefineResponseSchema", () => {
       generationToken: 99,
     });
     expect(withTokenPositive.success).toBe(true);
+  });
+});
+
+describe("StopSchema review fields (Sprint 1)", () => {
+  it("accepts all review optional fields", () => {
+    const r = StopSchema.safeParse({
+      stableId: "d0_s0",
+      name: "X",
+      lat: 37.5,
+      lng: 127.0,
+      kindEn: "cafe",
+      blurb: "B",
+      whyText: "W",
+      rating: 4.5,
+      reviewCount: 1234,
+      reviewAttributionHtml: "<small>Powered by Naver</small>",
+      reviewSourceUrl: "https://place.naver.com/x",
+      reviewSnippets: [
+        {
+          text: "Great",
+          author: "A",
+          rating: 5,
+          relativeTime: "2 weeks ago",
+        },
+      ],
+    });
+    expect(r.success).toBe(true);
+  });
+
+  it("strips review fields when absent (backward-compat)", () => {
+    const r = StopSchema.safeParse({
+      stableId: "d0_s0",
+      name: "X",
+      lat: 37.5,
+      lng: 127.0,
+      kindEn: "cafe",
+      blurb: "B",
+      whyText: "W",
+    });
+    expect(r.success).toBe(true);
+    if (r.success) {
+      expect("reviewSnippets" in r.data).toBe(false);
+      expect("reviewAttributionHtml" in r.data).toBe(false);
+      expect("reviewSourceUrl" in r.data).toBe(false);
+    }
+  });
+
+  it("rejects reviewSnippets > 5", () => {
+    const snippet = {
+      text: "ok",
+      author: "a",
+      rating: 5,
+      relativeTime: "now",
+    };
+    const r = StopSchema.safeParse({
+      stableId: "d0_s0",
+      name: "X",
+      lat: 37.5,
+      lng: 127.0,
+      kindEn: "cafe",
+      blurb: "B",
+      whyText: "W",
+      reviewSnippets: [snippet, snippet, snippet, snippet, snippet, snippet],
+    });
+    expect(r.success).toBe(false);
+  });
+
+  it("ReviewSnippetSchema rejects rating > 5", () => {
+    const r = ReviewSnippetSchema.safeParse({
+      text: "x",
+      author: "a",
+      rating: 5.5,
+      relativeTime: "now",
+    });
+    expect(r.success).toBe(false);
+  });
+
+  it("ReviewSnippetSchema rejects text > 280 chars", () => {
+    const r = ReviewSnippetSchema.safeParse({
+      text: "x".repeat(281),
+      author: "a",
+      rating: 5,
+      relativeTime: "now",
+    });
+    expect(r.success).toBe(false);
   });
 });
