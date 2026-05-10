@@ -4,63 +4,20 @@
 // Ref: node_modules/next/dist (Next.js 16.2.5) — proxy/middleware are interchangeable per matcher contract.
 import { NextRequest, NextResponse } from "next/server";
 import { Ratelimit } from "@upstash/ratelimit";
-import { Redis } from "@upstash/redis";
+import { rl } from "@/lib/redis";
 import { getClientIp } from "@/lib/middleware/get-client-ip";
 import { checkAuth } from "@/lib/middleware/auth";
 
-const redis = new Redis({
-  url: process.env.UPSTASH_REDIS_REST_URL!,
-  token: process.env.UPSTASH_REDIS_REST_TOKEN!,
-});
-
-const genTripLimit = new Ratelimit({
-  redis,
-  limiter: Ratelimit.slidingWindow(5, "1 m"),
-  prefix: "rl:gen-trip",
-});
-
-const refineTripLimit = new Ratelimit({
-  redis,
-  limiter: Ratelimit.slidingWindow(10, "1 m"),
-  prefix: "rl:refine-trip",
-});
-
-const defaultLimit = new Ratelimit({
-  redis,
-  limiter: Ratelimit.slidingWindow(30, "1 m"),
-  prefix: "rl:default",
-});
-
-// C4: per-day quota layer (minute window 위에 직렬 적용).
-// 정상 사용자(gen ~5/d, refine ~30/d) 대비 10배 마진 + abuse 누적 차단.
-const genTripDayLimit = new Ratelimit({
-  redis,
-  limiter: Ratelimit.slidingWindow(50, "1 d"),
-  prefix: "rl:gen-trip:day",
-});
-
-const refineTripDayLimit = new Ratelimit({
-  redis,
-  limiter: Ratelimit.slidingWindow(200, "1 d"),
-  prefix: "rl:refine-trip:day",
-});
-
-const defaultDayLimit = new Ratelimit({
-  redis,
-  limiter: Ratelimit.slidingWindow(1000, "1 d"),
-  prefix: "rl:default:day",
-});
-
 function getRateLimiter(pathname: string): Ratelimit {
-  if (pathname === "/api/generate-trip") return genTripLimit;
-  if (pathname === "/api/refine-trip") return refineTripLimit;
-  return defaultLimit;
+  if (pathname === "/api/generate-trip") return rl.genTrip;
+  if (pathname === "/api/refine-trip") return rl.refineTrip;
+  return rl.default;
 }
 
 function getDayLimiter(pathname: string): Ratelimit {
-  if (pathname === "/api/generate-trip") return genTripDayLimit;
-  if (pathname === "/api/refine-trip") return refineTripDayLimit;
-  return defaultDayLimit;
+  if (pathname === "/api/generate-trip") return rl.genTripDay;
+  if (pathname === "/api/refine-trip") return rl.refineTripDay;
+  return rl.defaultDay;
 }
 
 export async function proxy(request: NextRequest) {
