@@ -1,6 +1,6 @@
 import Anthropic, { APIError } from "@anthropic-ai/sdk";
 import type { ZodSchema } from "zod";
-import type { Trip } from "@/lib/schemas";
+import type { Trip, RefineResponse } from "@/lib/schemas";
 
 // rev.1 (S1): production 안전 가드 — 모듈 로드 시점 1회 평가.
 // 의도: Vercel env console에서 ANTHROPIC_MOCK=1을 production에 휴먼 실수로 켜도
@@ -110,6 +110,15 @@ export const STUB_TRIP: Trip = {
     },
   ],
 };
+
+// rev.1 (P3.2 Q4·B1): mockResponse는 함수형 — refineToken echo 의무 (K7 race-guard parity).
+// route.ts에서 buildStubRefine(parsed.data.refineToken)로 호출. Anthropic 실 호출은 ANTHROPIC_MOCK unset 분기.
+export const buildStubRefine = (refineToken: number): RefineResponse => ({
+  aiReply:
+    "Mock refine reply for dev curl verification — Apply UI coming next sprint.",
+  hasDiff: false,
+  refineToken,
+});
 
 function extractText(raw: unknown): string | null {
   const r = raw as { content?: Array<{ type: string; text?: string }> };

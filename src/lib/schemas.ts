@@ -73,3 +73,36 @@ export const TripSchema = z.object({
 });
 
 export type Trip = z.infer<typeof TripSchema>;
+
+// rev.1 (P3.2): refine endpoint wire — Flutter lib/models/refine.dart 100% 정합 의무.
+// TripSchema는 zod default `strip` 모드 — Flutter Trip.toJson()의 generationToken/error 등
+// 미정의 필드는 silent 제거. .strict() 변경 금지 (변경 시 모든 refine 요청 400 INVALID_REFINE_REQUEST).
+export const RefineRequestSchema = z
+  .object({
+    currentTrip: TripSchema,
+    userMessage: z.string().min(1).max(500),
+    dayIndex: z.number().int().nonnegative(),
+    // refineToken=0 허용 의무 — P3.4 K7 race-guard 카운터 0부터 시작.
+    refineToken: z.number().int().nonnegative(),
+    // focusedStableId는 의도적으로 currentTrip.days[dayIndex].stops 멤버십 검증 안 함 (chat-only sprint).
+    // AI가 unknown id를 자연어로 우아하게 처리하도록 위임. 향후 Apply UI 활성 시점에 cross-validation 추가 검토.
+    focusedStableId: z.string().min(1).max(120).optional(),
+  })
+  .refine((d) => d.dayIndex < d.currentTrip.days.length, {
+    message: "dayIndex out of range",
+    path: ["dayIndex"],
+  });
+
+export type RefineRequest = z.infer<typeof RefineRequestSchema>;
+
+// hasDiff: z.literal(false) 본 sprint Apply UI 비활성 (P3.4 결정 #2 trip mutate 없음).
+// AI가 true 반환 시 zod fail → askClaude retry × MAX_ZOD_ATTEMPTS=2 → 둘 다 실패 시 AiUnavailableError 502.
+// diffSummary는 미래 Apply UI 활성 시점 호환 위해 optional 유지 (Flutter wire diffSummary?: string 정합).
+export const RefineResponseSchema = z.object({
+  aiReply: z.string().min(1).max(2000),
+  hasDiff: z.literal(false),
+  refineToken: z.number().int().nonnegative(),
+  diffSummary: z.string().min(1).max(280).optional(),
+});
+
+export type RefineResponse = z.infer<typeof RefineResponseSchema>;

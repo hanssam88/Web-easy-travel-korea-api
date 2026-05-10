@@ -183,3 +183,166 @@ describe("TripSchema", () => {
     expect(DayPlanSchema.safeParse({ ...day, stops: [] }).success).toBe(false);
   });
 });
+
+import {
+  RefineRequestSchema,
+  RefineResponseSchema,
+} from "@/lib/schemas";
+
+const validTripFixture = {
+  id: "trip-1",
+  title: "Test trip",
+  totalBudget: 100000,
+  vibesSummary: "Test vibe.",
+  days: [
+    {
+      dayIndex: 0,
+      totalKm: 5,
+      totalBudget: 100000,
+      stops: [
+        {
+          stableId: "stop-a",
+          name: "Stop A",
+          lat: 37.5,
+          lng: 127.0,
+          kindEn: "test-kind",
+          blurb: "blurb",
+          whyText: "why",
+        },
+      ],
+    },
+  ],
+};
+
+const validRefineRequest = {
+  currentTrip: validTripFixture,
+  userMessage: "Suggest a quieter alternative.",
+  dayIndex: 0,
+  refineToken: 1,
+};
+
+describe("RefineRequestSchema", () => {
+  it("happy path — accepts valid request without focusedStableId", () => {
+    const result = RefineRequestSchema.safeParse(validRefineRequest);
+    expect(result.success).toBe(true);
+  });
+
+  it("happy path — accepts focusedStableId", () => {
+    const result = RefineRequestSchema.safeParse({
+      ...validRefineRequest,
+      focusedStableId: "stop-a",
+    });
+    expect(result.success).toBe(true);
+  });
+
+  it("userMessage 500 chars passes, 501 chars fails with userMessage path", () => {
+    const ok = RefineRequestSchema.safeParse({
+      ...validRefineRequest,
+      userMessage: "a".repeat(500),
+    });
+    expect(ok.success).toBe(true);
+
+    const fail = RefineRequestSchema.safeParse({
+      ...validRefineRequest,
+      userMessage: "a".repeat(501),
+    });
+    expect(fail.success).toBe(false);
+    if (!fail.success) {
+      const flatten = fail.error.flatten();
+      expect(flatten.fieldErrors.userMessage).toBeDefined();
+    }
+  });
+
+  it("refineToken negative / non-integer / missing all fail with refineToken path", () => {
+    const negative = RefineRequestSchema.safeParse({ ...validRefineRequest, refineToken: -1 });
+    expect(negative.success).toBe(false);
+    if (!negative.success) {
+      expect(negative.error.flatten().fieldErrors.refineToken).toBeDefined();
+    }
+
+    const decimal = RefineRequestSchema.safeParse({ ...validRefineRequest, refineToken: 1.5 });
+    expect(decimal.success).toBe(false);
+
+    const { refineToken: _omit, ...missing } = validRefineRequest;
+    const missingResult = RefineRequestSchema.safeParse(missing);
+    expect(missingResult.success).toBe(false);
+  });
+
+  it("dayIndex >= days.length fails with dayIndex path (refine)", () => {
+    const result = RefineRequestSchema.safeParse({ ...validRefineRequest, dayIndex: 1 });
+    expect(result.success).toBe(false);
+    if (!result.success) {
+      const errs = result.error.errors;
+      expect(errs.some((e) => e.path.includes("dayIndex"))).toBe(true);
+    }
+  });
+
+  it("accepts refineToken=0 (K7 first refine after generate, P3.4 token++ counter base)", () => {
+    // P3.4 refine_provider K7 race-guard token이 0부터 시작 가능 (++ 카운터).
+    // 본 invariant이 깨지면 첫 refine 호출이 INVALID_REFINE_REQUEST로 거부됨 → P3.4 회귀.
+    const result = RefineRequestSchema.safeParse({ ...validRefineRequest, refineToken: 0 });
+    expect(result.success).toBe(true);
+  });
+});
+
+describe("RefineResponseSchema", () => {
+  const validResp = {
+    aiReply: "I'd suggest a quieter alternative.",
+    hasDiff: false as const,
+    refineToken: 1,
+  };
+
+  it("happy path — accepts valid response without diffSummary", () => {
+    const result = RefineResponseSchema.safeParse(validResp);
+    expect(result.success).toBe(true);
+  });
+
+  it("happy path — accepts valid response with diffSummary", () => {
+    const result = RefineResponseSchema.safeParse({
+      ...validResp,
+      diffSummary: "Replace Stop A with Stop B.",
+    });
+    expect(result.success).toBe(true);
+  });
+
+  it("hasDiff=true rejects with hasDiff path (literal false enforce)", () => {
+    const result = RefineResponseSchema.safeParse({
+      aiReply: "ok",
+      hasDiff: true,
+      refineToken: 1,
+    });
+    expect(result.success).toBe(false);
+    if (!result.success) {
+      const errs = result.error.errors;
+      expect(errs.some((e) => e.path.includes("hasDiff"))).toBe(true);
+    }
+  });
+
+  it("aiReply empty / over-2000 chars fails with aiReply path", () => {
+    const empty = RefineResponseSchema.safeParse({ ...validResp, aiReply: "" });
+    expect(empty.success).toBe(false);
+    if (!empty.success) {
+      expect(empty.error.flatten().fieldErrors.aiReply).toBeDefined();
+    }
+
+    const over = RefineResponseSchema.safeParse({
+      ...validResp,
+      aiReply: "a".repeat(2001),
+    });
+    expect(over.success).toBe(false);
+    if (!over.success) {
+      expect(over.error.flatten().fieldErrors.aiReply).toBeDefined();
+    }
+  });
+
+  it("diffSummary over-280 chars fails with diffSummary path", () => {
+    const result = RefineResponseSchema.safeParse({
+      ...validResp,
+      diffSummary: "a".repeat(281),
+    });
+    expect(result.success).toBe(false);
+    if (!result.success) {
+      expect(result.error.flatten().fieldErrors.diffSummary).toBeDefined();
+    }
+  });
+});

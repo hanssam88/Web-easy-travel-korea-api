@@ -1,0 +1,58 @@
+{
+  "currentTrip": {
+    "id": "curl-trip-2-day",
+    "title": "Curl 2-day Seoul",
+    "totalBudget": 200000,
+    "vibesSummary": "Foodie meets culture for production curl verification.",
+    "days": [
+      {
+        "dayIndex": 0,
+        "totalKm": 5,
+        "totalBudget": 100000,
+        "stops": [
+          {
+            "stableId": "gyeongbokgung-palace",
+            "name": "Gyeongbokgung Palace",
+            "nameKo": "경복궁",
+            "lat": 37.579617,
+            "lng": 126.977041,
+            "kindEn": "palace",
+            "blurb": "Grand Joseon-era royal palace at the heart of Seoul.",
+            "whyText": "Cornerstone of Korean culture and a top photo spot."
+          },
+          {
+            "stableId": "bukchon-hanok-village",
+            "name": "Bukchon Hanok Village",
+            "nameKo": "북촌한옥마을",
+            "lat": 37.582604,
+            "lng": 126.983998,
+            "kindEn": "neighborhood",
+            "blurb": "Traditional hanok-lined alleys preserved as a living district.",
+            "whyText": "Quiet contrast to the palace crowds, walkable in 1 hour."
+          }
+        ]
+      },
+      {
+        "dayIndex": 1,
+        "totalKm": 7,
+        "totalBudget": 100000,
+        "stops": [
+          {
+            "stableId": "myeongdong-shopping",
+            "name": "Myeongdong",
+            "nameKo": "명동",
+            "lat": 37.563692,
+            "lng": 126.982814,
+            "kindEn": "shopping",
+            "blurb": "Dense shopping street with international beauty brands.",
+            "whyText": "Foodie street snacks + late-night shopping anchor."
+          }
+        ]
+      }
+    ]
+  },
+  "userMessage": "Can you suggest a quieter alternative to Gyeongbokgung for day 1?",
+  "dayIndex": 0,
+  "refineToken": 42,
+  "focusedStableId": "gyeongbokgung-palace"
+}
