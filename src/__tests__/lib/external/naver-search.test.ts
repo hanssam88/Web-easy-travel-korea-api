@@ -55,8 +55,10 @@ beforeEach(() => {
 
 describe("lookupPlaceReview", () => {
   it("U2 happy path: returns ok with attributionHtml + sourceUrl (rating/count carry-over default undefined)", async () => {
-    redisGetMock.mockResolvedValueOnce(null);
-    redisIncrMock.mockResolvedValueOnce(1);
+    // Flow: redis.get(placeKey)=null → redis.get(quotaKey)=0 → fetch → redis.incr → redis.expire → redis.set
+    redisGetMock.mockResolvedValueOnce(null); // placeKey miss
+    redisGetMock.mockResolvedValueOnce(0); // quotaKey pre-check
+    redisIncrMock.mockResolvedValueOnce(1); // post-success incr
     fetchMock.mockResolvedValueOnce({
       ok: true,
       status: 200,
@@ -78,9 +80,9 @@ describe("lookupPlaceReview", () => {
     }
   });
 
-  it("U3 no_result: empty items array → reason='no_result'", async () => {
-    redisGetMock.mockResolvedValueOnce(null);
-    redisIncrMock.mockResolvedValueOnce(1);
+  it("U3 no_result: empty items array → reason='no_result' + negative sentinel cached 1h", async () => {
+    redisGetMock.mockResolvedValueOnce(null); // placeKey miss
+    redisGetMock.mockResolvedValueOnce(0); // quotaKey pre-check
     fetchMock.mockResolvedValueOnce({
       ok: true,
       status: 200,
@@ -90,11 +92,20 @@ describe("lookupPlaceReview", () => {
     const r = await lookupPlaceReview({ name: "X", lat: 37.5, lng: 127.0 });
     expect(r.ok).toBe(false);
     if (!r.ok) expect(r.reason).toBe("no_result");
+
+    // Negative sentinel cached with 1h TTL (Issue #2)
+    expect(redisSetMock).toHaveBeenCalledWith(
+      expect.stringMatching(/^places:/),
+      expect.stringContaining("__negative"),
+      { ex: 3600 },
+    );
+    // No quota incr on no_result (Issue #1)
+    expect(redisIncrMock).not.toHaveBeenCalled();
   });
 
-  it("U4 timeout (>500ms) → reason='timeout'", async () => {
-    redisGetMock.mockResolvedValueOnce(null);
-    redisIncrMock.mockResolvedValueOnce(1);
+  it("U4 timeout (>500ms) → reason='timeout' + no quota incr", async () => {
+    redisGetMock.mockResolvedValueOnce(null); // placeKey miss
+    redisGetMock.mockResolvedValueOnce(0); // quotaKey pre-check
     fetchMock.mockImplementation(
       () =>
         new Promise((_, reject) => {
@@ -105,11 +116,12 @@ describe("lookupPlaceReview", () => {
     const r = await lookupPlaceReview({ name: "X", lat: 37.5, lng: 127.0 });
     expect(r.ok).toBe(false);
     if (!r.ok) expect(r.reason).toBe("timeout");
+    expect(redisIncrMock).not.toHaveBeenCalled();
   }, 1000);
 
-  it("U5 rate_limit 429 → reason='rate_limit'", async () => {
-    redisGetMock.mockResolvedValueOnce(null);
-    redisIncrMock.mockResolvedValueOnce(1);
+  it("U5 rate_limit 429 → reason='rate_limit' + no quota incr", async () => {
+    redisGetMock.mockResolvedValueOnce(null); // placeKey miss
+    redisGetMock.mockResolvedValueOnce(0); // quotaKey pre-check
     fetchMock.mockResolvedValueOnce({
       ok: false,
       status: 429,
@@ -119,11 +131,12 @@ describe("lookupPlaceReview", () => {
     const r = await lookupPlaceReview({ name: "X", lat: 37.5, lng: 127.0 });
     expect(r.ok).toBe(false);
     if (!r.ok) expect(r.reason).toBe("rate_limit");
+    expect(redisIncrMock).not.toHaveBeenCalled();
   });
 
-  it("U6 auth 401/403 → reason='auth'", async () => {
-    redisGetMock.mockResolvedValueOnce(null);
-    redisIncrMock.mockResolvedValueOnce(1);
+  it("U6 auth 401/403 → reason='auth' + no quota incr", async () => {
+    redisGetMock.mockResolvedValueOnce(null); // placeKey miss
+    redisGetMock.mockResolvedValueOnce(0); // quotaKey pre-check
     fetchMock.mockResolvedValueOnce({
       ok: false,
       status: 401,
@@ -133,9 +146,10 @@ describe("lookupPlaceReview", () => {
     const r = await lookupPlaceReview({ name: "X", lat: 37.5, lng: 127.0 });
     expect(r.ok).toBe(false);
     if (!r.ok) expect(r.reason).toBe("auth");
+    expect(redisIncrMock).not.toHaveBeenCalled();
   });
 
-  it("U7 cache hit: redis.get returns hit → fetch NOT called", async () => {
+  it("U7 cache hit: redis.get returns hit → fetch NOT called + no quota pre-check", async () => {
     redisGetMock.mockResolvedValueOnce(
       JSON.stringify({
         rating: 4.5,
@@ -148,13 +162,17 @@ describe("lookupPlaceReview", () => {
     const r = await lookupPlaceReview({ name: "X", lat: 37.5, lng: 127.0 });
 
     expect(fetchMock).not.toHaveBeenCalled();
+    expect(redisIncrMock).not.toHaveBeenCalled();
+    // Only the placeKey get; no quota pre-check on cache hit
+    expect(redisGetMock).toHaveBeenCalledTimes(1);
     expect(r.ok).toBe(true);
     if (r.ok) expect(r.data.rating).toBe(4.5);
   });
 
-  it("U8 cache miss → fetch called → set called with 24h TTL", async () => {
-    redisGetMock.mockResolvedValueOnce(null);
-    redisIncrMock.mockResolvedValueOnce(1);
+  it("U8 cache miss → quota pre-check → fetch → incr → expire → set with 24h TTL", async () => {
+    redisGetMock.mockResolvedValueOnce(null); // placeKey miss
+    redisGetMock.mockResolvedValueOnce(0); // quotaKey pre-check
+    redisIncrMock.mockResolvedValueOnce(1); // post-success incr
     fetchMock.mockResolvedValueOnce({
       ok: true,
       status: 200,
@@ -164,20 +182,67 @@ describe("lookupPlaceReview", () => {
     await lookupPlaceReview({ name: "X", lat: 37.5, lng: 127.0 });
 
     expect(fetchMock).toHaveBeenCalledOnce();
+    // Order: incr after fetch success
+    expect(redisIncrMock).toHaveBeenCalledOnce();
+    expect(redisIncrMock).toHaveBeenCalledWith(expect.stringMatching(/^quota:places:day:/));
+    // expire called on first incr (count === 1)
+    expect(redisExpireMock).toHaveBeenCalledWith(
+      expect.stringMatching(/^quota:places:day:/),
+      86400,
+    );
+    // Positive cache set with 24h TTL
     expect(redisSetMock).toHaveBeenCalledOnce();
     const setCall = redisSetMock.mock.calls[0]!;
     expect(setCall[0]).toMatch(/^places:/);
     expect(setCall[2]).toEqual({ ex: 86400 });
   });
 
-  it("U9 quota 8000 reached → reason='quota_exceeded' + fetch NOT called", async () => {
-    redisGetMock.mockResolvedValueOnce(null);
-    redisIncrMock.mockResolvedValueOnce(8001);
+  it("U9 quota 8000 reached (pre-check) → reason='quota_exceeded' + fetch NOT called + incr NOT called", async () => {
+    redisGetMock.mockResolvedValueOnce(null); // placeKey miss
+    redisGetMock.mockResolvedValueOnce(8000); // quotaKey at cap
 
     const r = await lookupPlaceReview({ name: "X", lat: 37.5, lng: 127.0 });
 
     expect(fetchMock).not.toHaveBeenCalled();
+    expect(redisIncrMock).not.toHaveBeenCalled();
     expect(r.ok).toBe(false);
     if (!r.ok) expect(r.reason).toBe("quota_exceeded");
+  });
+
+  // U10 (new) — negative cache hit (Issue #2 regression)
+  it("U10 negative cache hit: sentinel in cache → reason='no_result' + fetch NOT called + no quota touch", async () => {
+    redisGetMock.mockResolvedValueOnce(
+      JSON.stringify({ __negative: "no_result" }),
+    );
+
+    const r = await lookupPlaceReview({ name: "X", lat: 37.5, lng: 127.0 });
+
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(redisIncrMock).not.toHaveBeenCalled();
+    // No quota pre-check either (only one redis.get for placeKey)
+    expect(redisGetMock).toHaveBeenCalledTimes(1);
+    expect(r.ok).toBe(false);
+    if (!r.ok) expect(r.reason).toBe("no_result");
+  });
+
+  // U11 (new) — regression for Issue #1: failed call does NOT burn quota
+  it("U11 auth failure does NOT increment quota (Issue #1 regression)", async () => {
+    redisGetMock.mockResolvedValueOnce(null); // placeKey miss
+    redisGetMock.mockResolvedValueOnce(0); // quotaKey pre-check (well under cap)
+    fetchMock.mockResolvedValueOnce({
+      ok: false,
+      status: 401,
+      json: async () => ({}),
+    });
+
+    const r = await lookupPlaceReview({ name: "X", lat: 37.5, lng: 127.0 });
+
+    expect(r.ok).toBe(false);
+    if (!r.ok) expect(r.reason).toBe("auth");
+    // CRITICAL: quota NOT burned on auth failure
+    expect(redisIncrMock).not.toHaveBeenCalled();
+    expect(redisExpireMock).not.toHaveBeenCalled();
+    // No cache write on auth fail
+    expect(redisSetMock).not.toHaveBeenCalled();
   });
 });

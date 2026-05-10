@@ -34,10 +34,12 @@ export type PlaceLookupResult =
     };
 
 const TIMEOUT_MS = 500;
-const CACHE_TTL_S = 86400; // 24h
+const CACHE_TTL_S = 86400; // 24h positive
+const NEGATIVE_CACHE_TTL_S = 3600; // 1h negative (no_result) — Issue #2
 const DAILY_QUOTA = 8000;
 const NAVER_URL = "https://openapi.naver.com/v1/search/local.json";
 const ATTRIBUTION_HTML = "<small>Powered by Naver</small>";
+const NEGATIVE_SENTINEL = { __negative: "no_result" } as const;
 
 function placeKey(name: string, lat: number, lng: number): string {
   // 5자리 정밀도 (~1m) — 동명 11m 이내 cache poisoning 차단 (must_fix #9)
@@ -51,6 +53,14 @@ function quotaKey(): string {
   return `quota:places:day:${getKstDate()}`;
 }
 
+function isNegativeSentinel(v: unknown): boolean {
+  return (
+    typeof v === "object" &&
+    v !== null &&
+    (v as { __negative?: unknown }).__negative === "no_result"
+  );
+}
+
 export async function lookupPlaceReview(opts: {
   name: string;
   lat: number;
@@ -59,25 +69,28 @@ export async function lookupPlaceReview(opts: {
 }): Promise<PlaceLookupResult> {
   const key = placeKey(opts.name, opts.lat, opts.lng);
 
+  // Cache check — supports both positive (PlaceReview JSON) and negative sentinel
   const cached = await redis.get<string>(key);
   if (cached) {
     try {
-      const data =
-        typeof cached === "string"
-          ? (JSON.parse(cached) as PlaceReview)
-          : (cached as PlaceReview);
-      return { ok: true, data };
+      const parsed =
+        typeof cached === "string" ? JSON.parse(cached) : cached;
+      if (isNegativeSentinel(parsed)) {
+        return { ok: false, reason: "no_result" };
+      }
+      return { ok: true, data: parsed as PlaceReview };
     } catch {
       // corrupted cache — fall through
     }
   }
 
+  // Issue #1: Pre-check daily quota WITHOUT incrementing — avoid burning
+  // budget on failed calls (401/429/timeout/no_result). Increment only after
+  // billable success below. Pre-check race window allows ~N concurrent
+  // over-quota fetches; acceptable since 8000 is a soft-cap.
   const qk = quotaKey();
-  const count = await redis.incr(qk);
-  if (count === 1) {
-    await redis.expire(qk, 86400);
-  }
-  if (count > DAILY_QUOTA) {
+  const currentCount = (await redis.get<number>(qk)) ?? 0;
+  if (currentCount >= DAILY_QUOTA) {
     return { ok: false, reason: "quota_exceeded" };
   }
 
@@ -113,9 +126,21 @@ export async function lookupPlaceReview(opts: {
     const json = (await res.json()) as { items?: Array<Record<string, unknown>> };
     const items = json.items ?? [];
     if (items.length === 0) {
+      // Issue #2: cache negative for 1h to avoid repeat-hit burning quota.
+      // No quota incr — negative result is not a billable success.
+      await redis.set(key, JSON.stringify(NEGATIVE_SENTINEL), {
+        ex: NEGATIVE_CACHE_TTL_S,
+      });
       return { ok: false, reason: "no_result" };
     }
     const top = items[0]!;
+
+    // Issue #3: missing link is malformed response — return unknown rather
+    // than fabricating empty sourceUrl (interface requires non-empty string).
+    if (typeof top.link !== "string" || top.link.length === 0) {
+      return { ok: false, reason: "unknown", meta: { reason: "missing_link" } };
+    }
+
     // Naver Local Search v1 default response — review depth limited.
     // rating/reviewCount populated only when user surfaces Naver console
     // response sample (spec §7.1 carry-over). Default = undefined.
@@ -123,8 +148,14 @@ export async function lookupPlaceReview(opts: {
       rating: undefined,
       reviewCount: undefined,
       attributionHtml: ATTRIBUTION_HTML,
-      sourceUrl: typeof top.link === "string" ? top.link : "",
+      sourceUrl: top.link,
     };
+
+    // Issue #1: Quota incr ONLY after billable success
+    const newCount = await redis.incr(qk);
+    if (newCount === 1) {
+      await redis.expire(qk, 86400);
+    }
 
     await redis.set(key, JSON.stringify(data), { ex: CACHE_TTL_S });
     return { ok: true, data };
