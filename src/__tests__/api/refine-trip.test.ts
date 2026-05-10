@@ -174,4 +174,22 @@ describe("POST /api/refine-trip", () => {
     const body = await res.json();
     expect(body.error).toBe("INTERNAL");
   });
+
+  // C5 (rev.1): request.generationToken은 RefineResponse에 echo. Flutter Notifier가 race verify.
+  it("echoes request.generationToken in response", async () => {
+    askClaudeMock.mockResolvedValueOnce(validRefineResponse);
+    const res = await POST(mkReq({ ...validRequest, generationToken: 99 }));
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body.generationToken).toBe(99);
+  });
+
+  // C5 (rev.1): request에 generationToken 없으면 echo도 생략 — 비-Flutter 호출자(테스트/curl) 한정.
+  it("omits generationToken when request lacks it (backward compat)", async () => {
+    askClaudeMock.mockResolvedValueOnce(validRefineResponse);
+    const res = await POST(mkReq(validRequest));
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body.generationToken).toBeUndefined();
+  });
 });

@@ -80,6 +80,53 @@ describe("QuizSchema", () => {
     });
     expect(r.dietary).toEqual([]);
   });
+
+  // C5: 클라이언트 K7 race-guard 카운터 (P1.5). BFF는 echo only.
+  it("accepts generationToken optional (with + without)", () => {
+    const without = QuizSchema.safeParse({
+      days: 2,
+      vibes: ["foodie"],
+      budget: "mid",
+      pace: "balanced",
+      dietary: [],
+    });
+    expect(without.success).toBe(true);
+
+    const withToken = QuizSchema.safeParse({
+      days: 2,
+      vibes: ["foodie"],
+      budget: "mid",
+      pace: "balanced",
+      dietary: [],
+      generationToken: 0,
+    });
+    expect(withToken.success).toBe(true);
+
+    const withTokenPositive = QuizSchema.safeParse({
+      days: 2,
+      vibes: ["foodie"],
+      budget: "mid",
+      pace: "balanced",
+      dietary: [],
+      generationToken: 7,
+    });
+    expect(withTokenPositive.success).toBe(true);
+  });
+
+  it("rejects negative generationToken", () => {
+    const r = QuizSchema.safeParse({
+      days: 2,
+      vibes: ["foodie"],
+      budget: "mid",
+      pace: "balanced",
+      dietary: [],
+      generationToken: -1,
+    });
+    expect(r.success).toBe(false);
+    if (!r.success) {
+      expect(r.error.flatten().fieldErrors.generationToken).toBeDefined();
+    }
+  });
 });
 
 describe("StopSchema", () => {
@@ -140,6 +187,30 @@ describe("StopSchema", () => {
     expect(StopSchema.safeParse({ ...base, blurb: "x".repeat(501) }).success).toBe(false);
     expect(StopSchema.safeParse({ ...base, whyText: "x".repeat(501) }).success).toBe(false);
     expect(StopSchema.safeParse({ ...base, kindEn: "x".repeat(81) }).success).toBe(false);
+  });
+
+  // C7: stableId regex 미러링 (RefineRequestSchema.focusedStableId와 동일한 슬러그 가드)
+  // — Security advisory M1 prompt-injection 방어 비대칭 해소
+  it("accepts slug stableId (gyeongbokgung-palace)", () => {
+    expect(
+      StopSchema.safeParse({ ...base, stableId: "gyeongbokgung-palace" }).success
+    ).toBe(true);
+  });
+
+  it("accepts alphanumeric + underscore + hyphen (spot_42-A)", () => {
+    expect(StopSchema.safeParse({ ...base, stableId: "spot_42-A" }).success).toBe(true);
+  });
+
+  it("rejects Hangul stableId (경복궁)", () => {
+    expect(StopSchema.safeParse({ ...base, stableId: "경복궁" }).success).toBe(false);
+  });
+
+  it("rejects whitespace stableId (gyeong bok)", () => {
+    expect(StopSchema.safeParse({ ...base, stableId: "gyeong bok" }).success).toBe(false);
+  });
+
+  it("rejects special chars stableId (spot.1)", () => {
+    expect(StopSchema.safeParse({ ...base, stableId: "spot.1" }).success).toBe(false);
   });
 });
 
@@ -318,6 +389,24 @@ describe("RefineRequestSchema", () => {
     const result = RefineRequestSchema.safeParse({ ...validRefineRequest, refineToken: 0 });
     expect(result.success).toBe(true);
   });
+
+  // C5: 클라이언트 K7 race-guard 카운터 (P1.5). BFF는 echo only.
+  it("accepts generationToken optional (with + without)", () => {
+    const without = RefineRequestSchema.safeParse(validRefineRequest);
+    expect(without.success).toBe(true);
+
+    const withToken = RefineRequestSchema.safeParse({
+      ...validRefineRequest,
+      generationToken: 0,
+    });
+    expect(withToken.success).toBe(true);
+
+    const withTokenPositive = RefineRequestSchema.safeParse({
+      ...validRefineRequest,
+      generationToken: 42,
+    });
+    expect(withTokenPositive.success).toBe(true);
+  });
 });
 
 describe("RefineResponseSchema", () => {
@@ -379,5 +468,23 @@ describe("RefineResponseSchema", () => {
     if (!result.success) {
       expect(result.error.flatten().fieldErrors.diffSummary).toBeDefined();
     }
+  });
+
+  // C5: request에서 받은 generationToken을 그대로 echo. Flutter Notifier가 race verify.
+  it("accepts generationToken optional (with + without)", () => {
+    const without = RefineResponseSchema.safeParse(validResp);
+    expect(without.success).toBe(true);
+
+    const withToken = RefineResponseSchema.safeParse({
+      ...validResp,
+      generationToken: 0,
+    });
+    expect(withToken.success).toBe(true);
+
+    const withTokenPositive = RefineResponseSchema.safeParse({
+      ...validResp,
+      generationToken: 99,
+    });
+    expect(withTokenPositive.success).toBe(true);
   });
 });

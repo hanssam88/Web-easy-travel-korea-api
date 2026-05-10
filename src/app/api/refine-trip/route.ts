@@ -52,7 +52,11 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       schema: RefineResponseSchema,
       mockResponse: buildStubRefine(parsed.data.refineToken),
     });
-    return NextResponse.json(refineResp, { status: 200 });
+    // C5 (rev.1): request.generationToken을 RefineResponse에 spread echo. Flutter race verify.
+    const body = parsed.data.generationToken !== undefined
+      ? { ...refineResp, generationToken: parsed.data.generationToken }
+      : refineResp;
+    return NextResponse.json(body, { status: 200 });
   } catch (e) {
     // generate-trip rev.1 (M3) 패턴 정합: instanceof + name + message 3-fallback ladder
     // — vi.importActual 모듈 격리 회귀 차단 (M3 regression guard 보존).

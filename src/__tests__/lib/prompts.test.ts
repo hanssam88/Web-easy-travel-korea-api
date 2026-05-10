@@ -21,6 +21,11 @@ describe("TRIP_SYSTEM_PROMPT", () => {
     expect(TRIP_SYSTEM_PROMPT).toMatch(/33.*39/);
     expect(TRIP_SYSTEM_PROMPT).toMatch(/124.*132/);
   });
+
+  it("directive 5 강화 — regex + Hangul → nameKo 명시 (C7)", () => {
+    expect(TRIP_SYSTEM_PROMPT).toContain("/^[a-zA-Z0-9_-]+$/");
+    expect(TRIP_SYSTEM_PROMPT).toMatch(/Hangul.*nameKo/i);
+  });
 });
 
 describe("buildTripUserMessage", () => {

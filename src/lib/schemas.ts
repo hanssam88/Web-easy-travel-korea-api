@@ -23,13 +23,15 @@ export const QuizSchema = z.object({
     )
     .max(5)
     .default([]),
+  // C5: 클라이언트 K7 race-guard 카운터 (P1.5). BFF는 echo only.
+  generationToken: z.number().int().nonnegative().optional(),
 });
 
 export type Quiz = z.infer<typeof QuizSchema>;
 
 // 응답 Stop 풀스키마 — 마스터 플랜 라인 551~573 + rev.1 string max length(SE E)
 export const StopSchema = z.object({
-  stableId: z.string().min(1).max(120),
+  stableId: z.string().min(1).max(120).regex(/^[a-zA-Z0-9_-]+$/),
   name: z.string().min(1).max(200),
   nameKo: z.string().max(200).optional(),
   lat: z.number().refine((n) => n >= 33 && n <= 39, "lat out of KR"),
@@ -93,6 +95,8 @@ export const RefineRequestSchema = z
       .max(120)
       .regex(/^[a-zA-Z0-9_-]+$/)
       .optional(),
+    // C5: 클라이언트 K7 race-guard 카운터 (P1.5). BFF는 echo only.
+    generationToken: z.number().int().nonnegative().optional(),
   })
   .refine((d) => d.dayIndex < d.currentTrip.days.length, {
     message: "dayIndex out of range",
@@ -109,6 +113,8 @@ export const RefineResponseSchema = z.object({
   hasDiff: z.literal(false),
   refineToken: z.number().int().nonnegative(),
   diffSummary: z.string().min(1).max(280).optional(),
+  // C5: request에서 받은 generationToken을 그대로 echo. Flutter Notifier가 race verify.
+  generationToken: z.number().int().nonnegative().optional(),
 });
 
 export type RefineResponse = z.infer<typeof RefineResponseSchema>;

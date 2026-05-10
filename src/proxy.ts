@@ -31,10 +31,36 @@ const defaultLimit = new Ratelimit({
   prefix: "rl:default",
 });
 
+// C4: per-day quota layer (minute window 위에 직렬 적용).
+// 정상 사용자(gen ~5/d, refine ~30/d) 대비 10배 마진 + abuse 누적 차단.
+const genTripDayLimit = new Ratelimit({
+  redis,
+  limiter: Ratelimit.slidingWindow(50, "1 d"),
+  prefix: "rl:gen-trip:day",
+});
+
+const refineTripDayLimit = new Ratelimit({
+  redis,
+  limiter: Ratelimit.slidingWindow(200, "1 d"),
+  prefix: "rl:refine-trip:day",
+});
+
+const defaultDayLimit = new Ratelimit({
+  redis,
+  limiter: Ratelimit.slidingWindow(1000, "1 d"),
+  prefix: "rl:default:day",
+});
+
 function getRateLimiter(pathname: string): Ratelimit {
   if (pathname === "/api/generate-trip") return genTripLimit;
   if (pathname === "/api/refine-trip") return refineTripLimit;
   return defaultLimit;
+}
+
+function getDayLimiter(pathname: string): Ratelimit {
+  if (pathname === "/api/generate-trip") return genTripDayLimit;
+  if (pathname === "/api/refine-trip") return refineTripDayLimit;
+  return defaultDayLimit;
 }
 
 export async function proxy(request: NextRequest) {
@@ -52,6 +78,7 @@ export async function proxy(request: NextRequest) {
   // Rate Limit 검사
   const ip = getClientIp(request.headers);
   const limiter = getRateLimiter(request.nextUrl.pathname);
+  const dayLimiter = getDayLimiter(request.nextUrl.pathname);
 
   try {
     const { success, limit, remaining, reset } = await limiter.limit(ip);
@@ -66,6 +93,22 @@ export async function proxy(request: NextRequest) {
             "X-RateLimit-Remaining": String(remaining),
             // reset은 밀리초 단위 (@upstash/ratelimit v2.x)
             "Retry-After": String(Math.max(0, Math.ceil((reset - Date.now()) / 1000))),
+          },
+        }
+      );
+    }
+
+    // C4: day layer 직렬 평가 (minute 통과 시에만 day 평가).
+    const dayResult = await dayLimiter.limit(ip);
+    if (!dayResult.success) {
+      return NextResponse.json(
+        { error: "Too Many Requests" },
+        {
+          status: 429,
+          headers: {
+            "X-RateLimit-Limit": String(dayResult.limit),
+            "X-RateLimit-Remaining": String(dayResult.remaining),
+            "Retry-After": String(Math.max(0, Math.ceil((dayResult.reset - Date.now()) / 1000))),
           },
         }
       );

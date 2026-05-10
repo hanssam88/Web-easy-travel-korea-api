@@ -37,7 +37,12 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       schema: TripSchema,
       mockResponse: STUB_TRIP,
     });
-    return NextResponse.json(trip, { status: 200 });
+    // C5 (rev.1): request.generationToken 항상 echo. Flutter Trip.fromJson은 필수 cast.
+    // request에 token 없으면(테스트/curl) echo도 생략 → 비-Flutter 호출자 한정.
+    const body = parsed.data.generationToken !== undefined
+      ? { ...trip, generationToken: parsed.data.generationToken }
+      : trip;
+    return NextResponse.json(body, { status: 200 });
   } catch (e) {
     // rev.1 (M3): instanceof + name fallback — vi.importActual 모듈 격리 회귀 차단
     const err = e as { name?: string; message?: string };

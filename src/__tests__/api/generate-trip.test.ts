@@ -139,4 +139,22 @@ describe("POST /api/generate-trip", () => {
     const res = await POST(req);
     expect(res.status).toBe(400);
   });
+
+  // C5 (rev.1): request.generationToken은 응답에 echo. Flutter Trip.fromJson `as int` 필수 cast 정합.
+  it("echoes request.generationToken in response", async () => {
+    askClaudeMock.mockResolvedValueOnce(validTrip);
+    const res = await POST(mkReq({ ...validQuiz, generationToken: 42 }));
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body.generationToken).toBe(42);
+  });
+
+  // C5 (rev.1): request에 generationToken 없으면 echo도 생략 — 비-Flutter 호출자(테스트/curl) 한정.
+  it("omits generationToken when request lacks it (backward compat)", async () => {
+    askClaudeMock.mockResolvedValueOnce(validTrip);
+    const res = await POST(mkReq(validQuiz));
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body.generationToken).toBeUndefined();
+  });
 });
