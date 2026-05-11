@@ -11,6 +11,14 @@ vi.mock("@/lib/ai/claude", async () => {
   return { ...actual, askClaude: askClaudeMock };
 });
 
+const { lookupPlaceReviewMock } = vi.hoisted(() => ({
+  lookupPlaceReviewMock: vi.fn(),
+}));
+
+vi.mock("@/lib/external/naver-search", () => ({
+  lookupPlaceReview: lookupPlaceReviewMock,
+}));
+
 import { POST } from "@/app/api/generate-trip/route";
 
 const validQuiz = {
@@ -62,7 +70,12 @@ const validTrip = {
   ],
 };
 
-beforeEach(() => askClaudeMock.mockReset());
+beforeEach(() => {
+  askClaudeMock.mockReset();
+  lookupPlaceReviewMock.mockReset();
+  // 기존 테스트는 hydration 결과에 무관 — 기본은 no_result로 silent omit.
+  lookupPlaceReviewMock.mockResolvedValue({ ok: false, reason: "no_result" });
+});
 
 function mkReq(body: unknown): NextRequest {
   return new NextRequest("http://localhost/api/generate-trip", {
@@ -156,5 +169,57 @@ describe("POST /api/generate-trip", () => {
     expect(res.status).toBe(200);
     const body = await res.json();
     expect(body.generationToken).toBeUndefined();
+  });
+});
+
+describe("POST /api/generate-trip — Sprint 1 eager hydration", () => {
+  beforeEach(() => {
+    askClaudeMock.mockReset();
+    lookupPlaceReviewMock.mockReset();
+  });
+
+  it("I1 cache MISS → askClaude → hydration success → 200 with rating populated", async () => {
+    askClaudeMock.mockResolvedValueOnce(JSON.parse(JSON.stringify(validTrip)));
+    lookupPlaceReviewMock.mockResolvedValue({
+      ok: true,
+      data: {
+        rating: 4.5,
+        reviewCount: 1234,
+        attributionHtml: "<small>Powered by Naver</small>",
+        sourceUrl: "https://place.naver.com/x",
+      },
+    });
+
+    const res = await POST(mkReq(validQuiz));
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body.days[0].stops[0].rating).toBe(4.5);
+    expect(body.days[0].stops[0].reviewCount).toBe(1234);
+    expect(body.days[0].stops[0].reviewSourceUrl).toContain("place.naver.com");
+    expect(res.headers.get("X-Review-Hydration")).toBeNull();
+  });
+
+  it("I3 hydration all-fail → X-Review-Hydration: degraded header", async () => {
+    askClaudeMock.mockResolvedValueOnce(JSON.parse(JSON.stringify(validTrip)));
+    lookupPlaceReviewMock.mockResolvedValue({ ok: false, reason: "no_result" });
+
+    const res = await POST(mkReq(validQuiz));
+    expect(res.status).toBe(200);
+    expect(res.headers.get("X-Review-Hydration")).toBe("degraded");
+  });
+
+  it("I4 100% hydration failure → 200 + degraded + all rating undefined", async () => {
+    askClaudeMock.mockResolvedValueOnce(JSON.parse(JSON.stringify(validTrip)));
+    lookupPlaceReviewMock.mockRejectedValue(new Error("upstream down"));
+
+    const res = await POST(mkReq(validQuiz));
+    expect(res.status).toBe(200);
+    expect(res.headers.get("X-Review-Hydration")).toBe("degraded");
+    const body = await res.json();
+    for (const day of body.days) {
+      for (const stop of day.stops) {
+        expect(stop.rating).toBeUndefined();
+      }
+    }
   });
 });
