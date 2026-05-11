@@ -135,10 +135,19 @@ export async function lookupPlaceReview(opts: {
     }
     const top = items[0]!;
 
-    // Issue #3: missing link is malformed response — return unknown rather
-    // than fabricating empty sourceUrl (interface requires non-empty string).
-    if (typeof top.link !== "string" || top.link.length === 0) {
-      return { ok: false, reason: "unknown", meta: { reason: "missing_link" } };
+    // Issue #3 + S1 hardening: missing link is malformed response, and
+    // non-https scheme is unsafe for inAppBrowserView. Reject both rather
+    // than fabricating or persisting unsafe sourceUrl into 24h cache.
+    if (
+      typeof top.link !== "string" ||
+      !/^https:\/\//i.test(top.link) ||
+      top.link.length > 2048
+    ) {
+      return {
+        ok: false,
+        reason: "unknown",
+        meta: { reason: "missing_or_unsafe_link" },
+      };
     }
 
     // Naver Local Search v1 default response — review depth limited.
