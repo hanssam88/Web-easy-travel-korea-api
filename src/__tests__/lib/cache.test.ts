@@ -73,4 +73,15 @@ describe("tripCacheKey", () => {
     const b = tripCacheKey(quiz);
     expect(a).not.toBe(b);
   });
+
+  it("S2-T4 trip cache key has v1 prompt version prefix", () => {
+    const k = tripCacheKey({
+      days: 1,
+      vibes: ["foodie"],
+      budget: "mid",
+      pace: "balanced",
+      dietary: [],
+    });
+    expect(k).toMatch(/^cache:trip:v1:/);
+  });
 });
