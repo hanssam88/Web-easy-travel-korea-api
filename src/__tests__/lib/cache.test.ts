@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
 import { canonicalizeQuiz, tripCacheKey } from "@/lib/cache";
+import type { Quiz } from "@/lib/schemas";
 
 describe("canonicalizeQuiz", () => {
   it("sorts vibes + dietary alphabetically", () => {
@@ -56,11 +57,11 @@ describe("tripCacheKey", () => {
   });
 
   it("rotates across KST midnight (day-seed)", () => {
-    const quiz = {
+    const quiz: Quiz = {
       days: 1,
-      vibes: ["foodie"] as const,
-      budget: "mid" as const,
-      pace: "balanced" as const,
+      vibes: ["foodie"],
+      budget: "mid",
+      pace: "balanced",
       dietary: [],
     };
     vi.useFakeTimers();
@@ -89,11 +90,11 @@ describe("tripCacheKey", () => {
 describe("day-seed rotation boundary precision", () => {
   afterEach(() => vi.useRealTimers());
 
-  const quiz = {
+  const quiz: Quiz = {
     days: 1,
-    vibes: ["foodie"] as const,
-    budget: "mid" as const,
-    pace: "balanced" as const,
+    vibes: ["foodie"],
+    budget: "mid",
+    pace: "balanced",
     dietary: [],
   };
 
