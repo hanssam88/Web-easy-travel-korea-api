@@ -19,6 +19,24 @@ vi.mock("@/lib/external/naver-search", () => ({
   lookupPlaceReview: lookupPlaceReviewMock,
 }));
 
+// Sprint 2 (S2-T2): cache HIT/MISS 분기를 위한 redis mock.
+// `redis.set(...).catch(...)` 패턴은 mock이 Promise를 반환하지 않으면 TypeError를
+// 동기 throw하므로 top-level beforeEach에서 default Promise resolution 필수.
+const { redisGetMock, redisSetMock } = vi.hoisted(() => ({
+  redisGetMock: vi.fn(),
+  redisSetMock: vi.fn(),
+}));
+
+vi.mock("@/lib/redis", () => ({
+  redis: {
+    get: redisGetMock,
+    set: redisSetMock,
+    incr: vi.fn().mockResolvedValue(1),
+    expire: vi.fn(),
+  },
+  rl: {},
+}));
+
 import { POST } from "@/app/api/generate-trip/route";
 
 const validQuiz = {
@@ -75,6 +93,12 @@ beforeEach(() => {
   lookupPlaceReviewMock.mockReset();
   // 기존 테스트는 hydration 결과에 무관 — 기본은 no_result로 silent omit.
   lookupPlaceReviewMock.mockResolvedValue({ ok: false, reason: "no_result" });
+  // Sprint 2: redis mock default — cache MISS path + fire-and-forget set 성공.
+  // mock이 Promise 반환하지 않으면 `.catch(...)` TypeError 동기 throw → 500.
+  redisGetMock.mockReset();
+  redisGetMock.mockResolvedValue(null);
+  redisSetMock.mockReset();
+  redisSetMock.mockResolvedValue("OK");
 });
 
 function mkReq(body: unknown): NextRequest {
@@ -221,5 +245,66 @@ describe("POST /api/generate-trip — Sprint 1 eager hydration", () => {
         expect(stop.rating).toBeUndefined();
       }
     }
+  });
+});
+
+describe("POST /api/generate-trip — Sprint 2 cache", () => {
+  beforeEach(() => {
+    askClaudeMock.mockReset();
+    lookupPlaceReviewMock.mockReset();
+    lookupPlaceReviewMock.mockResolvedValue({ ok: false, reason: "no_result" });
+    redisGetMock.mockReset();
+    redisGetMock.mockResolvedValue(null);
+    redisSetMock.mockReset();
+    redisSetMock.mockResolvedValue("OK");
+  });
+
+  it("I2 cache HIT → askClaude NOT called, returns cached trip", async () => {
+    redisGetMock.mockResolvedValueOnce(JSON.stringify(validTrip));
+
+    const res = await POST(mkReq(validQuiz));
+    expect(res.status).toBe(200);
+    expect(askClaudeMock).not.toHaveBeenCalled();
+    expect(lookupPlaceReviewMock).not.toHaveBeenCalled();
+    expect(res.headers.get("X-Trip-Cache")).toBe("hit");
+    const body = await res.json();
+    expect(body.id).toBe(validTrip.id);
+  });
+
+  it("I2b cache HIT preserves generationToken echo", async () => {
+    redisGetMock.mockResolvedValueOnce(JSON.stringify(validTrip));
+
+    const res = await POST(mkReq({ ...validQuiz, generationToken: 42 }));
+    const body = await res.json();
+    expect(body.generationToken).toBe(42);
+  });
+
+  it("I5 day-seed rotation → cache key differs across KST midnight", async () => {
+    // redisSetMock은 trip cache 외에도 places cache write 호출 가능.
+    // .find()로 trip cache 키만 추출.
+    askClaudeMock.mockResolvedValue(JSON.parse(JSON.stringify(validTrip)));
+    lookupPlaceReviewMock.mockResolvedValue({
+      ok: true,
+      data: { attributionHtml: "x", sourceUrl: "y" },
+    });
+
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-05-11T14:59:00Z")); // KST 23:59
+    await POST(mkReq(validQuiz));
+    const tripKey1 = redisSetMock.mock.calls.find((c) =>
+      String(c[0]).startsWith("cache:trip:"),
+    )?.[0];
+    redisSetMock.mockClear();
+
+    vi.setSystemTime(new Date("2026-05-11T15:01:00Z")); // KST 00:01 next day
+    await POST(mkReq(validQuiz));
+    const tripKey2 = redisSetMock.mock.calls.find((c) =>
+      String(c[0]).startsWith("cache:trip:"),
+    )?.[0];
+
+    vi.useRealTimers();
+    expect(tripKey1).not.toBe(tripKey2);
+    expect(tripKey1).toMatch(/cache:trip:v1:2026-05-11:/);
+    expect(tripKey2).toMatch(/cache:trip:v1:2026-05-12:/);
   });
 });
