@@ -85,3 +85,33 @@ describe("tripCacheKey", () => {
     expect(k).toMatch(/^cache:trip:v1:/);
   });
 });
+
+describe("day-seed rotation boundary precision", () => {
+  afterEach(() => vi.useRealTimers());
+
+  const quiz = {
+    days: 1,
+    vibes: ["foodie"] as const,
+    budget: "mid" as const,
+    pace: "balanced" as const,
+    dietary: [],
+  };
+
+  it("S2-T5a 14:59:59 UTC vs 15:00:00 UTC = different KST date", () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-05-11T14:59:59Z"));
+    const a = tripCacheKey(quiz);
+    vi.setSystemTime(new Date("2026-05-11T15:00:00Z"));
+    const b = tripCacheKey(quiz);
+    expect(a).not.toBe(b);
+  });
+
+  it("S2-T5b same KST day, different UTC times → same key", () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-05-11T16:00:00Z")); // KST 01:00
+    const a = tripCacheKey(quiz);
+    vi.setSystemTime(new Date("2026-05-12T14:59:59Z")); // KST 23:59:59 same day
+    const b = tripCacheKey(quiz);
+    expect(a).toBe(b);
+  });
+});
