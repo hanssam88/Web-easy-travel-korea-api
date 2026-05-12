@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { isAllowedReviewApexHost } from "@/lib/host-allowlist";
 import { redis } from "@/lib/redis";
 import { getKstDate } from "@/lib/tz";
 
@@ -147,6 +148,20 @@ export async function lookupPlaceReview(opts: {
         ok: false,
         reason: "unknown",
         meta: { reason: "missing_or_unsafe_link" },
+      };
+    }
+
+    // Sprint 7 R6 must_fix — Naver hydration path host allowlist gate.
+    // Without this gate, top.link bypasses StopSchema.transform (mergeReviewsIntoTrip
+    // mutates Trip in-place AFTER zod parse). Mirror BFF schemas.ts transform behavior:
+    // non-allowlist host → reject as unsafe link (do NOT fabricate PlaceReview).
+    const host = new URL(top.link).hostname.toLowerCase();
+    if (!isAllowedReviewApexHost(host)) {
+      console.warn(`[host-allowlist] naver-search blocked: ${host}`);
+      return {
+        ok: false,
+        reason: "unknown",
+        meta: { reason: "host_not_allowlisted" },
       };
     }
 

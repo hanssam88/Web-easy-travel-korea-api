@@ -245,4 +245,53 @@ describe("lookupPlaceReview", () => {
     // No cache write on auth fail
     expect(redisSetMock).not.toHaveBeenCalled();
   });
+
+  // Sprint 7 R6 must_fix — Naver hydration path host allowlist gate (regression)
+  it("U12 non-allowlist host (evil.com) → reason='unknown' + meta='host_not_allowlisted' + no quota burn", async () => {
+    redisGetMock.mockResolvedValueOnce(null); // placeKey miss
+    redisGetMock.mockResolvedValueOnce(0); // quotaKey pre-check
+    fetchMock.mockResolvedValueOnce({
+      ok: true,
+      status: 200,
+      json: async () => ({
+        ...NAVER_HAPPY,
+        items: [{ ...NAVER_HAPPY.items[0], link: "https://evil.com/foo" }],
+      }),
+    });
+
+    const r = await lookupPlaceReview({ name: "X", lat: 37.5, lng: 127.0 });
+
+    expect(r.ok).toBe(false);
+    if (!r.ok) {
+      expect(r.reason).toBe("unknown");
+      // meta?: unknown — narrowing for assertion
+      expect((r.meta as { reason?: string })?.reason).toBe("host_not_allowlisted");
+    }
+    // unsafe link is treated like a failed call — no quota burn, no cache write
+    expect(redisIncrMock).not.toHaveBeenCalled();
+    expect(redisSetMock).not.toHaveBeenCalled();
+  });
+
+  it("U13 allowlist subdomain (m.place.naver.com) → passes happy path", async () => {
+    redisGetMock.mockResolvedValueOnce(null);
+    redisGetMock.mockResolvedValueOnce(0);
+    redisIncrMock.mockResolvedValueOnce(1);
+    fetchMock.mockResolvedValueOnce({
+      ok: true,
+      status: 200,
+      json: async () => ({
+        ...NAVER_HAPPY,
+        items: [
+          { ...NAVER_HAPPY.items[0], link: "https://m.place.naver.com/r/12345" },
+        ],
+      }),
+    });
+
+    const r = await lookupPlaceReview({ name: "X", lat: 37.5, lng: 127.0 });
+
+    expect(r.ok).toBe(true);
+    if (r.ok) {
+      expect(r.data.sourceUrl).toBe("https://m.place.naver.com/r/12345");
+    }
+  });
 });
