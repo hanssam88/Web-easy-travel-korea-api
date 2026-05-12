@@ -574,3 +574,62 @@ describe("StopSchema review fields (Sprint 1)", () => {
     expect(r.success).toBe(false);
   });
 });
+
+const VALID_BASE_STOP = {
+  stableId: "good-id_1",
+  name: "Test",
+  lat: 37.5,
+  lng: 127.0,
+  kindEn: "attraction",
+  blurb: "b",
+  whyText: "w",
+};
+
+// rev.2 N5: relativeTime: "" 정합 — schemas.ts:37 `z.string().max(80)` empty 허용
+const VALID_BASE_REVIEW = {
+  text: "Great food",
+  author: "TestUser",
+  rating: 4.5,
+  relativeTime: "",
+};
+
+const INVALID_SCHEMES = [
+  "data:text/html,<script>",
+  "file:///etc/passwd",
+  "javascript:alert(1)",
+  "http://foo.com",
+];
+
+describe("Sprint 4 Security Monitor — zod https-only regex", () => {
+  for (const url of INVALID_SCHEMES) {
+    it(`StopSchema.photoUrl rejects "${url}"`, () => {
+      const parsed = StopSchema.safeParse({ ...VALID_BASE_STOP, photoUrl: url });
+      expect(parsed.success).toBe(false);
+    });
+
+    it(`StopSchema.reviewSourceUrl rejects "${url}"`, () => {
+      const parsed = StopSchema.safeParse({ ...VALID_BASE_STOP, reviewSourceUrl: url });
+      expect(parsed.success).toBe(false);
+    });
+
+    it(`ReviewSnippetSchema.sourceUrl rejects "${url}"`, () => {
+      const parsed = ReviewSnippetSchema.safeParse({ ...VALID_BASE_REVIEW, sourceUrl: url });
+      expect(parsed.success).toBe(false);
+    });
+  }
+
+  it("StopSchema.photoUrl accepts https://", () => {
+    const parsed = StopSchema.safeParse({ ...VALID_BASE_STOP, photoUrl: "https://foo.com/x.jpg" });
+    expect(parsed.success).toBe(true);
+  });
+
+  it("StopSchema.reviewSourceUrl accepts https://", () => {
+    const parsed = StopSchema.safeParse({ ...VALID_BASE_STOP, reviewSourceUrl: "https://map.naver.com/x" });
+    expect(parsed.success).toBe(true);
+  });
+
+  it("ReviewSnippetSchema.sourceUrl accepts https://", () => {
+    const parsed = ReviewSnippetSchema.safeParse({ ...VALID_BASE_REVIEW, sourceUrl: "https://map.naver.com/x" });
+    expect(parsed.success).toBe(true);
+  });
+});

@@ -35,7 +35,7 @@ export const ReviewSnippetSchema = z.object({
   author: z.string().min(1).max(80),
   rating: z.number().min(0).max(5),
   relativeTime: z.string().max(80),
-  sourceUrl: z.string().url().max(2048).optional(),
+  sourceUrl: z.string().url().regex(/^https:\/\//, "https only").max(2048).optional(),
   aspectTags: z.array(z.string().max(40)).max(5).optional(),
 });
 
@@ -59,7 +59,7 @@ export const StopSchema = z.object({
   distanceMin: z.number().int().nonnegative().optional(),
   transitLine: z.string().max(80).optional(),
   cashOnly: z.boolean().optional(),
-  photoUrl: z.string().url().max(2048).optional(),
+  photoUrl: z.string().url().regex(/^https:\/\//, "https only").max(2048).optional(),
   blurb: z.string().min(1).max(500),
   whyText: z.string().min(1).max(500),
   transportToNext: z.string().max(200).optional(),
@@ -67,7 +67,7 @@ export const StopSchema = z.object({
   // Sprint 1: review hydration. 모든 .optional() — backward-compat 의무 (P3.4 client 정합)
   reviewSnippets: z.array(ReviewSnippetSchema).max(5).optional(),
   reviewAttributionHtml: z.string().max(2048).optional(),
-  reviewSourceUrl: z.string().url().max(2048).optional(),
+  reviewSourceUrl: z.string().url().regex(/^https:\/\//, "https only").max(2048).optional(),
 });
 
 export type Stop = z.infer<typeof StopSchema>;
