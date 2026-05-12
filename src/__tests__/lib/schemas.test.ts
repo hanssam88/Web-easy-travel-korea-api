@@ -707,6 +707,34 @@ describe("host allowlist (Sprint 7 BFF mirror)", () => {
         })
       ).toThrow();
     });
+
+    // spec §6 row 4 — .toLowerCase() 정규화 회귀 가드
+    it("case-mixed host normalized → passes (NAVER.COM via toLowerCase)", () => {
+      const result = ReviewSnippetSchema.parse({
+        ...base,
+        sourceUrl: "https://NAVER.COM/place/123",
+      });
+      expect(result.sourceUrl).toBe("https://NAVER.COM/place/123");
+    });
+
+    // spec §6 row 5 — WHATWG URL parser percent-decode 정규화 회귀 가드
+    it("percent-encoded host normalized by URL parser → silent drop", () => {
+      // %65vil.com decodes to evil.com — hostname check sees decoded form
+      const result = ReviewSnippetSchema.parse({
+        ...base,
+        sourceUrl: "https://%65vil.com/foo",
+      });
+      expect(result.sourceUrl).toBeUndefined();
+    });
+
+    // spec §6 row 3 — hostname=evil.com 차단 (query param에 naver.com이 있어도 무시)
+    it("embedded redirect (host=evil, naver in query) → silent drop", () => {
+      const result = ReviewSnippetSchema.parse({
+        ...base,
+        sourceUrl: "https://evil.com/?ref=naver.com",
+      });
+      expect(result.sourceUrl).toBeUndefined();
+    });
   });
 
   describe("StopSchema.reviewSourceUrl transform", () => {
