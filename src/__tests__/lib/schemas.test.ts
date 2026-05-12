@@ -632,4 +632,20 @@ describe("Sprint 4 Security Monitor — zod https-only regex", () => {
     const parsed = ReviewSnippetSchema.safeParse({ ...VALID_BASE_REVIEW, sourceUrl: "https://map.naver.com/x" });
     expect(parsed.success).toBe(true);
   });
+
+  const WHITESPACE_INJECTIONS = [
+    { name: "trailing space", value: "https://foo.com " },
+    { name: "embedded space", value: "https://foo. com/x" },
+    { name: "tab", value: "https://foo.com\t/x" },
+    { name: "newline", value: "https://foo.com\n/x" },
+    { name: "NBSP", value: "https://foo.com /x" },
+    { name: "ZWSP", value: "https://foo.com​/x" },
+  ];
+
+  for (const { name, value } of WHITESPACE_INJECTIONS) {
+    it(`StopSchema.photoUrl rejects whitespace injection (${name})`, () => {
+      const parsed = StopSchema.safeParse({ ...VALID_BASE_STOP, photoUrl: value });
+      expect(parsed.success).toBe(false);
+    });
+  }
 });
