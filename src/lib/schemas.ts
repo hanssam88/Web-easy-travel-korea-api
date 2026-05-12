@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { isAllowedReviewApexHost } from "@/lib/host-allowlist";
 
 // 요청 — 마스터 플랜 라인 539~548 verbatim (K13 dietary enum)
 export const QuizSchema = z.object({
@@ -35,7 +36,24 @@ export const ReviewSnippetSchema = z.object({
   author: z.string().min(1).max(80),
   rating: z.number().min(0).max(5),
   relativeTime: z.string().max(80),
-  sourceUrl: z.string().url().regex(/^https:\/\/[^\s\u200B\u200C\u200D\uFEFF]+$/, "https only, no whitespace").max(2048).optional(),
+  sourceUrl: z
+    .string()
+    .url()
+    .regex(/^https:\/\/[^\s\u200B\u200C\u200D\uFEFF]+$/, "https only, no whitespace")
+    .max(2048)
+    .transform((val) => {
+      try {
+        const host = new URL(val).hostname.toLowerCase();
+        if (!isAllowedReviewApexHost(host)) {
+          console.warn(`[host-allowlist] blocked: ${host}`);
+          return undefined;
+        }
+        return val;
+      } catch {
+        return undefined;
+      }
+    })
+    .optional(),
   aspectTags: z.array(z.string().max(40)).max(5).optional(),
 });
 
@@ -67,7 +85,24 @@ export const StopSchema = z.object({
   // Sprint 1: review hydration. 모든 .optional() — backward-compat 의무 (P3.4 client 정합)
   reviewSnippets: z.array(ReviewSnippetSchema).max(5).optional(),
   reviewAttributionHtml: z.string().max(2048).optional(),
-  reviewSourceUrl: z.string().url().regex(/^https:\/\/[^\s\u200B\u200C\u200D\uFEFF]+$/, "https only, no whitespace").max(2048).optional(),
+  reviewSourceUrl: z
+    .string()
+    .url()
+    .regex(/^https:\/\/[^\s\u200B\u200C\u200D\uFEFF]+$/, "https only, no whitespace")
+    .max(2048)
+    .transform((val) => {
+      try {
+        const host = new URL(val).hostname.toLowerCase();
+        if (!isAllowedReviewApexHost(host)) {
+          console.warn(`[host-allowlist] blocked: ${host}`);
+          return undefined;
+        }
+        return val;
+      } catch {
+        return undefined;
+      }
+    })
+    .optional(),
 });
 
 export type Stop = z.infer<typeof StopSchema>;

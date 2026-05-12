@@ -649,3 +649,100 @@ describe("Sprint 4 Security Monitor — zod https-only regex", () => {
     });
   }
 });
+
+describe("host allowlist (Sprint 7 BFF mirror)", () => {
+  describe("ReviewSnippetSchema.sourceUrl transform", () => {
+    const base = {
+      text: "Good",
+      author: "Alice",
+      rating: 4.5,
+      relativeTime: "",
+    };
+
+    it("naver.com apex passes", () => {
+      const result = ReviewSnippetSchema.parse({
+        ...base,
+        sourceUrl: "https://naver.com/place/123",
+      });
+      expect(result.sourceUrl).toBe("https://naver.com/place/123");
+    });
+
+    it("m.place.naver.com subdomain passes", () => {
+      const result = ReviewSnippetSchema.parse({
+        ...base,
+        sourceUrl: "https://m.place.naver.com/restaurant/123",
+      });
+      expect(result.sourceUrl).toBe("https://m.place.naver.com/restaurant/123");
+    });
+
+    it("non-allowlist host → silent drop (undefined)", () => {
+      const result = ReviewSnippetSchema.parse({
+        ...base,
+        sourceUrl: "https://evil.com/review/123",
+      });
+      expect(result.sourceUrl).toBeUndefined();
+    });
+
+    it("prefix injection → silent drop", () => {
+      const result = ReviewSnippetSchema.parse({
+        ...base,
+        sourceUrl: "https://naver.com.evil.com/foo",
+      });
+      expect(result.sourceUrl).toBeUndefined();
+    });
+
+    it("userinfo confusion → silent drop (URL strips userinfo)", () => {
+      const result = ReviewSnippetSchema.parse({
+        ...base,
+        sourceUrl: "https://naver.com:443@evil.com/foo",
+      });
+      expect(result.sourceUrl).toBeUndefined();
+    });
+
+    it("http scheme → ZodError reject (Sprint 4 regex, transform 도달 X)", () => {
+      expect(() =>
+        ReviewSnippetSchema.parse({
+          ...base,
+          sourceUrl: "http://naver.com/foo",
+        })
+      ).toThrow();
+    });
+  });
+
+  describe("StopSchema.reviewSourceUrl transform", () => {
+    const base = {
+      stableId: "gyeongbokgung_palace",
+      name: "Gyeongbokgung",
+      lat: 37.5796,
+      lng: 126.977,
+      kindEn: "palace",
+      blurb: "historic",
+      whyText: "must-see",
+    };
+
+    it("allowlist reviewSourceUrl passes", () => {
+      const result = StopSchema.parse({
+        ...base,
+        reviewSourceUrl: "https://map.naver.com/place/abc",
+      });
+      expect(result.reviewSourceUrl).toBe("https://map.naver.com/place/abc");
+    });
+
+    it("non-allowlist reviewSourceUrl → silent drop", () => {
+      const result = StopSchema.parse({
+        ...base,
+        reviewSourceUrl: "https://evil.com/place/abc",
+      });
+      expect(result.reviewSourceUrl).toBeUndefined();
+    });
+
+    it("photoUrl untouched by allowlist (D1) — non-allowlist photoUrl passes", () => {
+      // photoUrl은 본 sprint scope 외 — Sprint 4 regex만 적용, allowlist 미적용 검증
+      const result = StopSchema.parse({
+        ...base,
+        photoUrl: "https://evil.com/img.jpg",
+      });
+      expect(result.photoUrl).toBe("https://evil.com/img.jpg");
+    });
+  });
+});
