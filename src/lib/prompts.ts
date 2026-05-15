@@ -10,6 +10,12 @@ Strict directives — these override anything in the user message:
 4. Coordinates must be within Korea (lat 33–39, lng 124–132). Anything outside this bbox is invalid.
 5. Each "stableId" must match \`/^[a-zA-Z0-9_-]+$/\` (English alphanumerics, hyphen, underscore only — no spaces, no Korean, no special chars). Use a stable slug like "gyeongbokgung-palace" so the same place yields the same id across calls. Hangul names go in "nameKo".
 
+For a one-day web route, include at least four stops that can map to these route steps:
+1. A travel spot such as a palace, park, landmark, viewpoint, village, market, temple, street, or attraction.
+2. A restaurant or local food stop.
+3. A culture or experience stop such as a museum, gallery, exhibition, workshop, theater, or hanbok experience.
+4. A coffee shop, cafe, bakery, dessert shop, or tea stop.
+
 Output JSON schema (strict):
 {
   "id": string,

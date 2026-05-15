@@ -3,21 +3,25 @@
 // The `export const config = { matcher }` shape is unchanged from the middleware era.
 // Ref: node_modules/next/dist (Next.js 16.2.5) — proxy/middleware are interchangeable per matcher contract.
 import { NextRequest, NextResponse } from "next/server";
-import { Ratelimit } from "@upstash/ratelimit";
-import { rl } from "@/lib/redis";
 import { getClientIp } from "@/lib/middleware/get-client-ip";
 import { checkAuth } from "@/lib/middleware/auth";
 
-function getRateLimiter(pathname: string): Ratelimit {
+type RateLimiters = typeof import("@/lib/redis").rl;
+
+function getRateLimiter(pathname: string, rl: RateLimiters) {
   if (pathname === "/api/generate-trip") return rl.genTrip;
   if (pathname === "/api/refine-trip") return rl.refineTrip;
   return rl.default;
 }
 
-function getDayLimiter(pathname: string): Ratelimit {
+function getDayLimiter(pathname: string, rl: RateLimiters) {
   if (pathname === "/api/generate-trip") return rl.genTripDay;
   if (pathname === "/api/refine-trip") return rl.refineTripDay;
   return rl.defaultDay;
+}
+
+function isPublicWebRoute(pathname: string): boolean {
+  return pathname === "/api/web-generate-course";
 }
 
 export async function proxy(request: NextRequest) {
@@ -27,17 +31,19 @@ export async function proxy(request: NextRequest) {
   }
 
   // 인증 검사
-  const apiKey = request.headers.get("x-api-key");
-  if (!checkAuth(apiKey)) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  if (!isPublicWebRoute(request.nextUrl.pathname)) {
+    const apiKey = request.headers.get("x-api-key");
+    if (!checkAuth(apiKey)) {
+      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    }
   }
 
   // Rate Limit 검사
   const ip = getClientIp(request.headers);
-  const limiter = getRateLimiter(request.nextUrl.pathname);
-  const dayLimiter = getDayLimiter(request.nextUrl.pathname);
-
   try {
+    const { rl } = await import("@/lib/redis");
+    const limiter = getRateLimiter(request.nextUrl.pathname, rl);
+    const dayLimiter = getDayLimiter(request.nextUrl.pathname, rl);
     const { success, limit, remaining, reset } = await limiter.limit(ip);
 
     if (!success) {

@@ -9,7 +9,7 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { NextRequest } from "next/server";
 
-const { limitController } = vi.hoisted(() => ({
+const { limitController, checkAuthMock } = vi.hoisted(() => ({
   // prefix별 다음 limit() 호출 시 반환할 결과를 강제 (배열 큐).
   limitController: {
     queues: new Map<string, Array<{ success: boolean; remaining?: number }>>(),
@@ -31,6 +31,7 @@ const { limitController } = vi.hoisted(() => ({
       this.queues.clear();
     },
   },
+  checkAuthMock: vi.fn(() => true),
 }));
 
 vi.mock("@upstash/redis", () => ({
@@ -66,7 +67,7 @@ vi.mock("@/lib/middleware/get-client-ip", () => ({
 }));
 
 vi.mock("@/lib/middleware/auth", () => ({
-  checkAuth: vi.fn(() => true),
+  checkAuth: checkAuthMock,
 }));
 
 import { proxy } from "@/proxy";
@@ -80,6 +81,8 @@ function mkReq(pathname: string): NextRequest {
 
 beforeEach(() => {
   limitController.reset();
+  checkAuthMock.mockReset();
+  checkAuthMock.mockReturnValue(true);
 });
 
 describe("C4 per-day quota layer", () => {
@@ -129,5 +132,20 @@ describe("C4 per-day quota layer", () => {
 
     // day 큐는 그대로 비어있음 — minute fail 시 day limit 호출 안 됨 검증.
     expect(limitController.queues.get("rl:gen-trip:day")).toBeUndefined();
+  });
+
+  it("allows public web MVP route without x-api-key while keeping rate limits", async () => {
+    checkAuthMock.mockReturnValue(false);
+    limitController.push("rl:default", { success: true });
+    limitController.push("rl:default:day", { success: true, remaining: 999 });
+
+    const res = await proxy(
+      new NextRequest("http://localhost/api/web-generate-course", {
+        method: "POST",
+      }),
+    );
+
+    expect(res.status).toBe(200);
+    expect(checkAuthMock).not.toHaveBeenCalled();
   });
 });
